@@ -56,15 +56,16 @@ class BookingsAPITestCase(APITestCase):
             has_pool=True,
         )
 
-        # მოდელის choices-დან ვიღებთ ვალიდურ room_type მნიშვნელობებს
-        choices = [c[0] for c in getattr(Room, "ROOM_TYPES", []) or getattr(Room, "RoomType", [])]
-        if not choices and hasattr(Room, "_meta"):
-            field = Room._meta.get_field("room_type") if "room_type" in [f.name for f in Room._meta.fields] else None
-            if field and field.choices:
-                choices = [c[0] for c in field.choices]
-
-        self.default_room_type = choices[0] if choices else "double"
-        self.second_room_type = choices[1] if len(choices) > 1 else self.default_room_type
+        # ვალიდური room_type მნიშვნელობების ამოღება მოდელის choices-დან
+        room_type_field = Room._meta.get_field("room_type")
+        valid_room_types = [
+            choice_value
+            for choice_value, _choice_label in (room_type_field.choices or [])
+        ]
+        self.default_room_type = valid_room_types[0] if valid_room_types else "double"
+        self.second_room_type = (
+            valid_room_types[1] if len(valid_room_types) > 1 else self.default_room_type
+        )
 
         self.room_1 = Room.objects.create(
             hotel=self.tbilisi_hotel,
@@ -153,7 +154,7 @@ class BookingsAPITestCase(APITestCase):
             {
                 "hotel": hotel_id,
                 "number": "501",
-                "room_type": self.room_1.room_type,
+                "room_type": self.default_room_type,
                 "price_per_night": "200.00",
                 "capacity": 3,
                 "description": "Mountain view room",
