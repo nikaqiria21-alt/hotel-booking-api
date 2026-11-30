@@ -153,7 +153,7 @@ class BookingsAPITestCase(APITestCase):
             {
                 "hotel": hotel_id,
                 "number": "501",
-                "room_type": self.default_room_type,
+                "room_type": self.room_1.room_type,
                 "price_per_night": "200.00",
                 "capacity": 3,
                 "description": "Mountain view room",
