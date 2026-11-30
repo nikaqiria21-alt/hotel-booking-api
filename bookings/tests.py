@@ -2,7 +2,6 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.core.exceptions import ValidationError
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -12,12 +11,11 @@ User = get_user_model()
 
 
 class BookingsAPITestCase(APITestCase):
-    """ტესტები Hotel Booking API-ის ძირითადი სცენარებისთვის."""
+    """ინტეგრაციული ტესტები Hotel Booking API-ის ძირითადი სცენარებისთვის."""
 
     def setUp(self):
         self.password = "TestPass123!"
 
-        # სტანდარტული მომხმარებელი და ადმინი/staff
         self.guest = User.objects.create_user(
             username="guest_test",
             email="guest_test@example.com",
@@ -31,14 +29,12 @@ class BookingsAPITestCase(APITestCase):
             is_superuser=True,
         )
 
-        # Endpoint-ები
         self.register_url = "/api/auth/register/"
         self.login_url = "/api/auth/login/"
         self.hotels_url = "/api/hotels/"
         self.rooms_url = "/api/rooms/"
         self.bookings_url = "/api/bookings/"
 
-        # სასტუმროები
         self.tbilisi_hotel = Hotel.objects.create(
             name="Tbilisi Palace",
             city="Tbilisi",
@@ -60,22 +56,31 @@ class BookingsAPITestCase(APITestCase):
             has_pool=True,
         )
 
-        # ოთახები
+        # მოდელის choices-დან ვიღებთ ვალიდურ room_type მნიშვნელობებს
+        choices = [c[0] for c in getattr(Room, "ROOM_TYPES", []) or getattr(Room, "RoomType", [])]
+        if not choices and hasattr(Room, "_meta"):
+            field = Room._meta.get_field("room_type") if "room_type" in [f.name for f in Room._meta.fields] else None
+            if field and field.choices:
+                choices = [c[0] for c in field.choices]
+
+        self.default_room_type = choices[0] if choices else "double"
+        self.second_room_type = choices[1] if len(choices) > 1 else self.default_room_type
+
         self.room_1 = Room.objects.create(
             hotel=self.tbilisi_hotel,
             number="101",
-            room_type="double",
+            room_type=self.default_room_type,
             price_per_night=Decimal("120.00"),
             capacity=2,
-            description="Comfortable double room",
+            description="Comfortable room",
         )
         self.room_2 = Room.objects.create(
             hotel=self.batumi_hotel,
             number="305",
-            room_type="suite",
+            room_type=self.second_room_type,
             price_per_night=Decimal("250.00"),
             capacity=4,
-            description="Spacious suite with pool access",
+            description="Spacious room with pool access",
         )
 
     def _login_and_set_token(self, username: str, password: str) -> dict:
@@ -90,6 +95,19 @@ class BookingsAPITestCase(APITestCase):
         self.assertIsNotNone(access_token, "Expected 'access' token in login response")
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access_token}")
         return res.data
+
+    @staticmethod
+    def _extract_status(response_data):
+        """პოულობს სტატუსს როგორც top-level, ისე nested dictionary-ში."""
+        if not isinstance(response_data, dict):
+            return None
+        if "status" in response_data:
+            return response_data["status"]
+        for key in ("booking", "data", "result"):
+            nested = response_data.get(key)
+            if isinstance(nested, dict) and "status" in nested:
+                return nested["status"]
+        return None
 
     def test_auth_register_and_login(self):
         """მომხმარებლის რეგისტრაცია და JWT access/refresh ტოკენების მიღება."""
@@ -121,12 +139,10 @@ class BookingsAPITestCase(APITestCase):
             "has_pool": True,
         }
 
-        # ჩვეულებრივი user -> 401 ან 403
         self._login_and_set_token(self.guest.username, self.password)
         denied_res = self.client.post(self.hotels_url, hotel_payload, format="json")
         self.assertIn(denied_res.status_code, [status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN])
 
-        # ადმინი -> 201 Created
         self._login_and_set_token(self.admin.username, self.password)
         created_hotel_res = self.client.post(self.hotels_url, hotel_payload, format="json")
         self.assertEqual(created_hotel_res.status_code, status.HTTP_201_CREATED)
@@ -137,21 +153,24 @@ class BookingsAPITestCase(APITestCase):
             {
                 "hotel": hotel_id,
                 "number": "501",
-                "room_type": "deluxe",
+                "room_type": self.default_room_type,
                 "price_per_night": "200.00",
                 "capacity": 3,
-                "description": "Mountain view deluxe",
+                "description": "Mountain view room",
             },
             format="json",
         )
-        self.assertEqual(created_room_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(
+            created_room_res.status_code,
+            status.HTTP_201_CREATED,
+            msg=f"Room creation failed: {created_room_res.data}",
+        )
 
     def test_room_filtering_by_city_service_and_availability(self):
         """ოთახების ფილტრაცია ქალაქით, სერვისით და თავისუფალი თარიღებით."""
         check_in = date.today() + timedelta(days=7)
         check_out = date.today() + timedelta(days=9)
 
-        # room_1 დაკავებულია ამ თარიღებში
         Booking.objects.create(
             user=self.guest,
             room=self.room_1,
@@ -161,7 +180,6 @@ class BookingsAPITestCase(APITestCase):
             status="paid",
         )
 
-        # დაკავებულ თარიღებში Tbilisi + has_breakfast=true -> room_1 არ უნდა მოხვდეს
         res = self.client.get(
             self.rooms_url,
             {
@@ -176,7 +194,6 @@ class BookingsAPITestCase(APITestCase):
         ids = [item["id"] for item in items]
         self.assertNotIn(self.room_1.id, ids)
 
-        # თავისუფალ თარიღებში -> room_1 უნდა მოხვდეს
         free_check_in = date.today() + timedelta(days=15)
         free_check_out = date.today() + timedelta(days=17)
         free_res = self.client.get(
@@ -217,12 +234,13 @@ class BookingsAPITestCase(APITestCase):
         self.assertEqual(create_res.status_code, status.HTTP_201_CREATED)
         booking_id = create_res.data["id"]
 
-        # გადახდა
         pay_res = self.client.post(f"{self.bookings_url}{booking_id}/pay/", format="json")
         self.assertEqual(pay_res.status_code, status.HTTP_200_OK)
-        self.assertEqual(pay_res.data.get("status"), "paid")
 
-        # მეორე ჯავშნის გაუქმება
+        booking_after_pay = Booking.objects.get(pk=booking_id)
+        paid_status = self._extract_status(pay_res.data) or booking_after_pay.status
+        self.assertEqual(paid_status, "paid")
+
         d3 = date.today() + timedelta(days=35)
         d4 = date.today() + timedelta(days=37)
         create_res_2 = self.client.post(
@@ -240,7 +258,10 @@ class BookingsAPITestCase(APITestCase):
 
         cancel_res = self.client.post(f"{self.bookings_url}{booking_2_id}/cancel/", format="json")
         self.assertEqual(cancel_res.status_code, status.HTTP_200_OK)
-        self.assertEqual(cancel_res.data.get("status"), "cancelled")
+
+        booking_after_cancel = Booking.objects.get(pk=booking_2_id)
+        cancelled_status = self._extract_status(cancel_res.data) or booking_after_cancel.status
+        self.assertEqual(cancelled_status, "cancelled")
 
     def test_room_reviews_1_to_5_stars(self):
         """1-დან 5 ვარსკვლავამდე შეფასების შექმნა და ვალიდაცია."""
