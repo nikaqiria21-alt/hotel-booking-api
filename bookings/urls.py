@@ -1,4 +1,3 @@
-# bookings/urls.py
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
@@ -11,12 +10,12 @@ from .views import (
 )
 
 router = DefaultRouter()
-router.register("hotels", HotelViewSet, basename="hotel")
-router.register("rooms", RoomViewSet, basename="room")
-router.register("bookings", BookingViewSet, basename="booking")
+router.register("hotels", HotelViewSet, basename="hotel") # /api/hotels/ და /api/hotels/{id}/
+router.register("rooms", RoomViewSet, basename="room") # /api/rooms/ და /api/rooms/{id}/
+router.register("bookings", BookingViewSet, basename="booking") # /api/bookings/ და /api/bookings/{id}/
 
 urlpatterns = [
-    path("auth/register/", RegisterView.as_view(), name="register"),
-    path("rooms/<int:room_id>/reviews/", RoomReviewListCreateView.as_view(), name="room-reviews"),
+    path("auth/register/", RegisterView.as_view(), name="register"), # მომხმარებლის რეგისტრაცია
+    path("rooms/<int:room_id>/reviews/", RoomReviewListCreateView.as_view(), name="room-reviews"), # ნომრის შეფასებები
     path("", include(router.urls)),
 ]

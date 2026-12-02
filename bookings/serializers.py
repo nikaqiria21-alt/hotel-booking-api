@@ -8,7 +8,7 @@ User = get_user_model()
 
 
 class RegisterSerializer(serializers.ModelSerializer):
-    password = serializers.CharField(write_only=True, min_length=8)
+    password = serializers.CharField(write_only=True, min_length=8) # პაროლი მხოლოდ ჩასაწერად, მინ. 8 სიმბოლო
 
     class Meta:
         model = User
@@ -23,6 +23,8 @@ class RegisterSerializer(serializers.ModelSerializer):
 
 
 class HotelSerializer(serializers.ModelSerializer):
+    google_maps_url = serializers.URLField(read_only=True) # ავტომატურად გენერირებული Google Maps ბმული
+
     class Meta:
         model = Hotel
         fields = (
@@ -31,6 +33,9 @@ class HotelSerializer(serializers.ModelSerializer):
             "city",
             "address",
             "description",
+            "latitude",
+            "longitude",
+            "google_maps_url",
             "has_breakfast",
             "has_pool",
             "has_parking",
@@ -39,12 +44,19 @@ class HotelSerializer(serializers.ModelSerializer):
 
 
 class RoomSerializer(serializers.ModelSerializer):
-    hotel_name = serializers.CharField(source="hotel.name", read_only=True)
-    city = serializers.CharField(source="hotel.city", read_only=True)
-    hotel_description = serializers.CharField(source="hotel.description", read_only=True)
-    services = serializers.DictField(read_only=True)
-    average_rating = serializers.FloatField(read_only=True)
-    is_available = serializers.SerializerMethodField()
+    hotel_name = serializers.CharField(source="hotel.name", read_only=True) # სასტუმროს სახელი
+    city = serializers.CharField(source="hotel.city", read_only=True) # სასტუმროს ქალაქი
+    hotel_description = serializers.CharField(source="hotel.description", read_only=True) # სასტუმროს აღწერა
+    hotel_latitude = serializers.DecimalField(
+        source="hotel.latitude", max_digits=9, decimal_places=6, read_only=True
+    ) # სასტუმროს განედი
+    hotel_longitude = serializers.DecimalField(
+        source="hotel.longitude", max_digits=9, decimal_places=6, read_only=True
+    ) # სასტუმროს გრძედი
+    google_maps_url = serializers.URLField(source="hotel.google_maps_url", read_only=True) # Google Maps ბმული ნომრის პასუხშიც
+    services = serializers.DictField(read_only=True) # გაერთიანებული სერვისების ლექსიკონი
+    average_rating = serializers.FloatField(read_only=True) # საშუალო რეიტინგი
+    is_available = serializers.SerializerMethodField() # თავისუფალია თუ არა ნომერი
 
     class Meta:
         model = Room
@@ -54,6 +66,9 @@ class RoomSerializer(serializers.ModelSerializer):
             "hotel_name",
             "city",
             "hotel_description",
+            "hotel_latitude",
+            "hotel_longitude",
+            "google_maps_url",
             "number",
             "room_type",
             "price_per_night",
@@ -79,12 +94,12 @@ class RoomSerializer(serializers.ModelSerializer):
 
 
 class BookingSerializer(serializers.ModelSerializer):
-    user = serializers.ReadOnlyField(source="user.username")
-    room_number = serializers.CharField(source="room.number", read_only=True)
-    hotel_name = serializers.CharField(source="room.hotel.name", read_only=True)
-    city = serializers.CharField(source="room.hotel.city", read_only=True)
-    nights = serializers.IntegerField(read_only=True)
-    total_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    user = serializers.ReadOnlyField(source="user.username") # დამჯავშნავი მომხმარებლის სახელი
+    room_number = serializers.CharField(source="room.number", read_only=True) # ნომრის ნომერი
+    hotel_name = serializers.CharField(source="room.hotel.name", read_only=True) # სასტუმროს სახელი
+    city = serializers.CharField(source="room.hotel.city", read_only=True) # ქალაქი
+    nights = serializers.IntegerField(read_only=True) # ღამეების რაოდენობა
+    total_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True) # ჯამური ფასი
 
     class Meta:
         model = Booking
@@ -123,7 +138,7 @@ class BookingSerializer(serializers.ModelSerializer):
             status=status,
         )
         try:
-            temp_booking.full_clean()
+            temp_booking.full_clean() # მოდელის ვალიდაციის გაშვება და DRF-ის ვალიდაციის ერორში გადაყვანა
         except DjangoValidationError as exc:
             raise serializers.ValidationError(exc.message_dict or exc.messages)
 
@@ -131,7 +146,7 @@ class BookingSerializer(serializers.ModelSerializer):
 
 
 class ReviewSerializer(serializers.ModelSerializer):
-    user = serializers.ReadOnlyField(source="user.username")
+    user = serializers.ReadOnlyField(source="user.username") # შეფასების ავტორი
 
     class Meta:
         model = Review

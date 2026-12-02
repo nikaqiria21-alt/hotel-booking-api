@@ -21,16 +21,16 @@ from .serializers import (
 @extend_schema(tags=["Auth"])
 class RegisterView(generics.CreateAPIView):
     serializer_class = RegisterSerializer
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [permissions.AllowAny] # რეგისტრაცია ღიაა ყველასთვის
 
 
 @extend_schema(tags=["Hotels"])
 class HotelViewSet(viewsets.ModelViewSet):
     queryset = Hotel.objects.all()
     serializer_class = HotelSerializer
-    permission_classes = [IsAdminOrReadOnly]
-    filterset_fields = ["city", "has_breakfast", "has_pool", "has_parking", "has_wifi"]
-    search_fields = ["name", "city", "description"]
+    permission_classes = [IsAdminOrReadOnly] # წაკითხვა ყველასთვის, შექმნა/შეცვლა/წაშლა მხოლოდ ადმინისთვის
+    filterset_fields = ["city", "has_breakfast", "has_pool", "has_parking", "has_wifi"] # ფილტრაციის ველები
+    search_fields = ["name", "city", "address", "description"] # საძიებო ველები (მისამართის ჩათვლით)
 
 
 @extend_schema(tags=["Rooms"])
@@ -38,13 +38,13 @@ class RoomViewSet(viewsets.ModelViewSet):
     serializer_class = RoomSerializer
     permission_classes = [IsAdminOrReadOnly]
     filterset_class = RoomFilter
-    search_fields = ["number", "description", "hotel__name", "hotel__city"]
+    search_fields = ["number", "description", "hotel__name", "hotel__city", "hotel__address"]
     ordering_fields = ["price_per_night", "capacity", "number"]
 
     @extend_schema(
         parameters=[
-            OpenApiParameter("check_in", date, description="ჩასვლის თარიღი (YYYY-MM-DD)"),
-            OpenApiParameter("check_out", date, description="გასვლის თარიღი (YYYY-MM-DD)"),
+            OpenApiParameter("check_in", date, description="Check-in date (YYYY-MM-DD)"),
+            OpenApiParameter("check_out", date, description="Check-out date (YYYY-MM-DD)"),
         ]
     )
     def list(self, request, *args, **kwargs):
@@ -53,7 +53,7 @@ class RoomViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = Room.objects.select_related("hotel").prefetch_related("reviews")
         if not (self.request.user.is_authenticated and self.request.user.is_staff):
-            qs = qs.filter(is_active=True)
+            qs = qs.filter(is_active=True) # არა-სტაფ მომხმარებელს მხოლოდ აქტიური ნომრები უჩანს
 
         check_in_str = self.request.query_params.get("check_in")
         check_out_str = self.request.query_params.get("check_out")
@@ -71,7 +71,7 @@ class RoomViewSet(viewsets.ModelViewSet):
                         check_in__lt=check_out,
                         check_out__gt=check_in,
                     ).values_list("room_id", flat=True)
-                    qs = qs.exclude(id__in=busy_room_ids)
+                    qs = qs.exclude(id__in=busy_room_ids) # გამოვრიცხავთ მოცემულ თარიღებში დაკავებულ ნომრებს
             except ValueError:
                 pass
         return qs
@@ -87,11 +87,11 @@ class BookingViewSet(viewsets.ModelViewSet):
             return Booking.objects.none()
         qs = Booking.objects.select_related("room", "room__hotel", "user")
         if self.request.user.is_staff:
-            return qs.all()
-        return qs.filter(user=self.request.user)
+            return qs.all() # ადმინი ხედავს ყველა ჯავშანს
+        return qs.filter(user=self.request.user) # ჩვეულებრივი მომხმარებელი ხედავს მხოლოდ საკუთარ ჯავშნებს
 
     def perform_create(self, serializer):
-        serializer.save(user=self.request.user)
+        serializer.save(user=self.request.user) # ჯავშანს ავტომატურად მივაბამთ მიმდინარე მომხმარებელს
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
@@ -111,7 +111,7 @@ class BookingViewSet(viewsets.ModelViewSet):
             return Response({"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
         return Response(
             {
-                "message": "გადახდა წარმატებით შესრულდა.",
+                "message": "Payment completed successfully.",
                 "booking": BookingSerializer(booking).data,
             },
             status=status.HTTP_200_OK,
@@ -131,8 +131,7 @@ class RoomReviewListCreateView(generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         room = get_object_or_404(Room, pk=self.kwargs["room_id"])
-        # თუ მომხმარებელს უკვე აქვს შეფასება ამ ნომერზე, ვაახლებთ
-        existing = Review.objects.filter(user=self.request.user, room=room).first()
+        existing = Review.objects.filter(user=self.request.user, room=room).first() # ვამოწმებთ არსებულ შეფასებას
         if existing:
             existing.rating = serializer.validated_data["rating"]
             existing.comment = serializer.validated_data.get("comment", "")
