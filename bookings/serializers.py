@@ -159,13 +159,13 @@ class ReviewSerializer(serializers.ModelSerializer):
         model = Review  # სერიალიზატორი მუშაობს Review მოდელზე
         fields = [
             "id",
-            "hotel",
+            "room",
             "user",
             "rating",
             "comment",
             "created_at",
         ]
-        read_only_fields = ["id", "user", "created_at"]
+        read_only_fields = ["id", "room", "user", "created_at"]
 
     def validate_rating(self, value):
         # შეფასება 1-დან 5-მდე დიაპაზონში უნდა მოთავსდეს
