@@ -1,11 +1,11 @@
 from urllib.parse import quote_plus  # ტექსტის URL-უსაფრთხო ფორმატში გადასაყვანად
-from django.utils import timezone  # მიმდინარე თარიღის/დროის შესამოწმებლად
-from rest_framework import serializers  # DRF სერიალიზატორების კლასები
-from .models import Booking, Hotel, Payment, Review, Room  # bookings აპლიკაციის მოდელები
+from django.utils import timezone  # მიმდინარე თარიღის შესამოწმებლად
+from rest_framework import serializers  # DRF სერიალიზატორების ბაზური კლასები
+from .models import Booking, Hotel, Review, Room  # მხოლოდ bookings/models.py-ში არსებული მოდელები
 
 
 class HotelSerializer(serializers.ModelSerializer):
-    # API-ის JSON პასუხში გენერირდება Google Maps-ის საძიებო ბმული
+    # ვირტუალური ველი, რომელიც მოდელში არ ინახება და API პასუხში გენერირდება
     google_maps_url = serializers.SerializerMethodField()
 
     class Meta:
@@ -31,12 +31,12 @@ class HotelSerializer(serializers.ModelSerializer):
         raw_query = f"{obj.name}, {obj.address}, {obj.city}, Georgia"
         # ვაკოდირებთ მძიმეებს, ინტერვალებს და სპეციალურ სიმბოლოებს
         encoded_query = quote_plus(raw_query)
-        # ვაბრუნებთ Google Maps-ის საძიებო ბმულს, რომელზე გადასვლისას ლოკაცია იძებნება
+        # ვაბრუნებთ Google Maps-ის საძიებო ბმულს
         return f"https://www.google.com/maps/search/?api=1&query={encoded_query}"
 
 
 class RoomSerializer(serializers.ModelSerializer):
-    # დამატებით ვაჩვენებთ სასტუმროს სახელს წაკითხვისას, ჩაწერისას კი გამოიყენება `hotel` ID
+    # წაკითხვისას აჩვენებს სასტუმროს სახელს, ხოლო ჩაწერისას გამოიყენება `hotel` ID
     hotel_name = serializers.CharField(source="hotel.name", read_only=True)
 
     class Meta:
@@ -59,13 +59,13 @@ class RoomSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "hotel_name"]
 
     def validate_price_per_night(self, value):
-        # ნომრის ღამის ფასი უნდა იყოს დადებითი რიცხვი
+        # ნომრის ღამის ფასი უნდა იყოს 0-ზე მეტი
         if value <= 0:
             raise serializers.ValidationError("Price per night must be greater than 0.")
         return value
 
     def validate_capacity(self, value):
-        # ნომრის ტევადობა მინიმუმ 1 სტუმარი უნდა იყოს
+        # ტევადობა მინიმუმ 1 სტუმარი უნდა იყოს
         if value < 1:
             raise serializers.ValidationError("Capacity must be at least 1.")
         return value
@@ -91,7 +91,7 @@ class BookingSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "user", "status", "total_price", "created_at"]
 
     def validate(self, attrs):
-        # ვიღებთ check_in და check_out თარიღებს (განახლებისას fallback არსებული ობიექტიდან)
+        # ვიღებთ თარიღებს, ნომერს და სტუმრების რაოდენობას (განახლებისას fallback არსებული ობიექტიდან)
         check_in = attrs.get("check_in", getattr(self.instance, "check_in", None))
         check_out = attrs.get("check_out", getattr(self.instance, "check_out", None))
         room = attrs.get("room", getattr(self.instance, "room", None))
@@ -119,28 +119,8 @@ class BookingSerializer(serializers.ModelSerializer):
         return attrs
 
 
-class PaymentSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Payment  # სერიალიზატორი მუშაობს Payment მოდელზე
-        fields = [
-            "id",
-            "booking",
-            "amount",
-            "method",
-            "status",
-            "paid_at",
-        ]
-        read_only_fields = ["id", "status", "paid_at"]
-
-    def validate_amount(self, value):
-        # გადახდის თანხა აუცილებლად უნდა იყოს 0-ზე მეტი
-        if value <= 0:
-            raise serializers.ValidationError("Payment amount must be greater than 0.")
-        return value
-
-
 class ReviewSerializer(serializers.ModelSerializer):
-    # რეცენზიის ავტორის username ავტომატურად ივსება დაცული view-დან
+    # რეცენზიის ავტორის username ავტომატურად ივსება view-დან
     user = serializers.ReadOnlyField(source="user.username")
 
     class Meta:
