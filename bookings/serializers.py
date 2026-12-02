@@ -59,11 +59,24 @@ class HotelSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "google_maps_url"]  # ეს ველები პასუხში ავტომატურად იქმნება
 
     def get_google_maps_url(self, obj: Hotel) -> str:
-        # ვაერთიანებთ სასტუმროს სახელს, მისამართს და ქალაქს, რომ Maps-მა ლოკაცია მოძებნოს
-        raw_query = f"{obj.name}, {obj.address}, {obj.city}, Georgia"
-        # ვაკოდირებთ მძიმეებს, ინტერვალებს და სპეციალურ სიმბოლოებს
-        encoded_query = quote_plus(raw_query)
-        # ვაბრუნებთ Google Maps-ის საძიებო ბმულს
+        # თუ კოორდინატები შევსებულია, პირდაპირ ზუსტ წერტილზე (lat,lng) ვაბრუნებთ ბმულს
+        if obj.latitude is not None and obj.longitude is not None:
+            return f"https://www.google.com/maps/search/?api=1&query={obj.latitude},{obj.longitude}"
+
+        country = "Georgia"  # ძებნის ქვეყანა ცალკე ცვლადად
+        raw_parts = [obj.name, obj.address, obj.city, country]  # ლოკაციის ველები თანმიმდევრობით
+        clean_parts = []  # საბოლოო, დუბლირებისგან გაწმენდილი ნაწილები
+
+        for part in raw_parts:
+            # ვამოწმებთ, რომ ნაწილი არაცარიელია
+            if part and str(part).strip():
+                text = str(part).strip()
+                # ვამატებთ მხოლოდ მაშინ, თუ იგივე ტექსტი უკვე არ არის დამატებული
+                if text.lower() not in " ".join(clean_parts).lower():
+                    clean_parts.append(text)
+
+        # ვაერთიანებთ მძიმით და ვუკეთებთ URL-უსაფრთხო კოდირებას
+        encoded_query = quote_plus(", ".join(clean_parts))
         return f"https://www.google.com/maps/search/?api=1&query={encoded_query}"
 
 
