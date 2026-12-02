@@ -1,7 +1,39 @@
 from urllib.parse import quote_plus  # ტექსტის URL-უსაფრთხო ფორმატში გადასაყვანად
+from django.contrib.auth import get_user_model  # პროექტის აქტიური User მოდელის მისაღებად
+from django.contrib.auth.password_validation import validate_password  # პაროლის სირთულის შესამოწმებლად
 from django.utils import timezone  # მიმდინარე თარიღის შესამოწმებლად
 from rest_framework import serializers  # DRF სერიალიზატორების ბაზური კლასები
-from .models import Booking, Hotel, Review, Room  # მხოლოდ bookings/models.py-ში არსებული მოდელები
+from .models import Booking, Hotel, Review, Room  # bookings აპლიკაციის მოდელები
+
+User = get_user_model()  # ვიღებთ User მოდელს (custom ან სტანდარტულს)
+
+
+class RegisterSerializer(serializers.ModelSerializer):
+    # password ველი მხოლოდ ჩასაწერად არის და API-ის პასუხში არ ბრუნდება
+    password = serializers.CharField(write_only=True, style={"input_type": "password"})
+
+    class Meta:
+        model = User  # სერიალიზატორი მუშაობს User მოდელზე
+        fields = [
+            "id",
+            "username",
+            "email",
+            "password",
+        ]
+        read_only_fields = ["id"]  # id ავტომატურად ენიჭება ბაზაში შენახვისას
+
+    def validate_password(self, value: str) -> str:
+        # ვამოწმებთ პაროლს Django-ს AUTH_PASSWORD_VALIDATORS წესების მიხედვით
+        validate_password(value)
+        return value
+
+    def create(self, validated_data: dict):
+        # ვიყენებთ create_user()-ს, რათა პაროლი დაჰეშდეს და ღია ტექსტად არ შეინახოს
+        return User.objects.create_user(
+            username=validated_data["username"],
+            email=validated_data.get("email", ""),
+            password=validated_data["password"],
+        )
 
 
 class HotelSerializer(serializers.ModelSerializer):
