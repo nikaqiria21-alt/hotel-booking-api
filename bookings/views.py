@@ -5,8 +5,8 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema  # OpenAPI / S
 from rest_framework import generics, permissions, serializers, status, viewsets  # DRF views, permissions, serializers, HTTP სტატუსები და viewset-ები
 from rest_framework.decorators import action  # ViewSet-ში დამატებითი endpoint-ების (/pay/, /cancel/) დეკორატორი
 from rest_framework.response import Response  # DRF JSON პასუხის კლასი
-from .chat_events import broadcast_chat_message
 
+from .chat_events import broadcast_chat_message  # WebSocket ჯგუფში (chat_user_<id>) რეალურ დროში მესიჯის გაგზავნის helper
 from .filters import RoomFilter  # ოთახების custom ფილტრი
 from .models import Booking, ChatMessage, Hotel, Review, Room  # bookings აპლიკაციის მოდელები
 from .permissions import IsAdminOrReadOnly, IsOwnerOrAdmin  # წვდომის უფლებების კლასები
@@ -57,7 +57,7 @@ class RoomViewSet(viewsets.ModelViewSet):
         return super().list(request, *args, **kwargs)
 
     def get_queryset(self):
-        # ვაoptimal-ებთ SQL მოთხოვნებს select_related და prefetch_related-ით
+        # ვაოპტიმალებთ SQL მოთხოვნებს select_related და prefetch_related-ით
         qs = Room.objects.select_related("hotel").prefetch_related("reviews")
 
         # არა-ადმინ მომხმარებელს მხოლოდ აქტიური ნომრები უჩანს
@@ -160,6 +160,7 @@ class RoomReviewListCreateView(generics.ListCreateAPIView):
             serializer.save(user=self.request.user, room=room)
 
 
+@extend_schema(tags=["Chat"])
 class ChatMessageViewSet(viewsets.ModelViewSet):
     """
     ჩათის შეტყობინებების REST API ViewSet.
@@ -167,21 +168,26 @@ class ChatMessageViewSet(viewsets.ModelViewSet):
     - მესიჯების განახლება (PUT/PATCH) და წაშლა (DELETE) შეუძლია მხოლოდ ადმინს (is_staff).
     - ადმინი ხედავს ყველა დიალოგს ან ფილტრავს ?user_id=<id>-ით.
     """
+
     serializer_class = ChatMessageSerializer
     http_method_names = ["get", "post", "put", "patch", "delete", "head", "options"]
 
     def get_permissions(self):
-        # წაშლა და განახლება მხოლოდ ადმინს (is_staff)
+        # შეტყობინების განახლება და წაშლა ნებადართულია მხოლოდ staff/admin-ისთვის
         if self.action in ("update", "partial_update", "destroy"):
             return [permissions.IsAuthenticated(), permissions.IsAdminUser()]
-        # წაკითხვა და ახალი მესიჯის შექმნა — ნებისმიერ ავტორიზებულ იუზერს (queryset მაინც ზღუდავს საკუთარზე)
+        # წაკითხვა და ახალი შეტყობინების შექმნა — ნებისმიერ ავტორიზებულ იუზერს (queryset მაინც ზღუდავს საკუთარზე)
         return [permissions.IsAuthenticated()]
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False) or not self.request.user.is_authenticated:
+            return ChatMessage.objects.none()
+
         user = self.request.user
         qs = ChatMessage.objects.select_related("user", "sender").order_by("created_at", "id")
 
         if user.is_staff:
+            # ადმინს შეუძლია გაფილტროს კონკრეტული მომხმარებლის დიალოგი: GET /api/chat/?user_id=5
             target_user_id = self.request.query_params.get("user_id")
             if target_user_id:
                 qs = qs.filter(user_id=target_user_id)
@@ -198,12 +204,15 @@ class ChatMessageViewSet(viewsets.ModelViewSet):
         if request_user.is_staff:
             target_user = serializer.validated_data.get("user")
             if target_user is None:
-                raise ValidationError({"user": "Admin must specify 'user' ID when sending a message."})
+                raise serializers.ValidationError(
+                    {"user": "Admin must specify 'user' ID when sending a message."}
+                )
             message = serializer.save(sender=request_user, user=target_user)
         else:
             message = serializer.save(sender=request_user, user=request_user)
 
-        # ბაზაში შენახვისთანავე ვაგზავნით real-time event-ს WebSocket ჯგუფში (chat_user_<user_id>)
+        # ბაზაში შენახვისთანავე ვაგზავნით real-time event-ს WebSocket ჯგუფში (chat_user_<user_id>),
+        # რომ მომხმარებელმა GET /api/chat/-ის გარეშე მიიღოს შეტყობინება.
         broadcast_chat_message(
             ChatMessage.objects.select_related("sender").get(pk=message.pk)
         )
