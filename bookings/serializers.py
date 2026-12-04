@@ -3,7 +3,7 @@ from django.contrib.auth import get_user_model  # პროექტის ა�
 from django.contrib.auth.password_validation import validate_password  # პაროლის სირთულის შესამოწმებლად
 from django.utils import timezone  # მიმდინარე თარიღის შესამოწმებლად
 from rest_framework import serializers  # DRF სერიალიზატორების ბაზური კლასები
-from .models import Booking, Hotel, Review, Room  # bookings აპლიკაციის მოდელები
+from .models import Booking, ChatMessage, Hotel, Review, Room # bookings აპლიკაციის მოდელები
 
 User = get_user_model()  # ვიღებთ User მოდელს (custom ან სტანდარტულს)
 
