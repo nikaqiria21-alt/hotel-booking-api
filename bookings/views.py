@@ -5,6 +5,7 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema  # OpenAPI / S
 from rest_framework import generics, permissions, serializers, status, viewsets  # DRF views, permissions, serializers, HTTP სტატუსები და viewset-ები
 from rest_framework.decorators import action  # ViewSet-ში დამატებითი endpoint-ების (/pay/, /cancel/) დეკორატორი
 from rest_framework.response import Response  # DRF JSON პასუხის კლასი
+from .chat_events import broadcast_chat_message
 
 from .filters import RoomFilter  # ოთახების custom ფილტრი
 from .models import Booking, ChatMessage, Hotel, Review, Room  # bookings აპლიკაციის მოდელები
@@ -159,41 +160,42 @@ class RoomReviewListCreateView(generics.ListCreateAPIView):
             serializer.save(user=self.request.user, room=room)
 
 
-@extend_schema(tags=["Chat"])
 class ChatMessageViewSet(viewsets.ModelViewSet):
-    # მომხმარებელსა და ადმინს შორის შეტყობინებების სია და გაგზავნა
+    """
+    ჩათის შეტყობინებების REST API ViewSet.
+    - ჩვეულებრივი მომხმარებელი ხედავს მხოლოდ საკუთარ დიალოგს (user=request.user).
+    - staff/admin ხედავს ყველა დიალოგს ან ფილტრავს ?user_id=<id>-ით.
+    """
     serializer_class = ChatMessageSerializer
     permission_classes = [permissions.IsAuthenticated]
-    http_method_names = ["get", "post", "head", "options"]  # ჩათის ისტორიის წაშლა/რედაქტირება დაბლოკილია
 
     def get_queryset(self):
-        if getattr(self, "swagger_fake_view", False) or not self.request.user.is_authenticated:
-            return ChatMessage.objects.none()
+        user = self.request.user
+        qs = ChatMessage.objects.select_related("user", "sender").order_by("created_at", "id")
 
-        qs = ChatMessage.objects.select_related("user", "sender")
-
-        if self.request.user.is_staff:
-            # ადმინს შეუძლია გაფილტროს კონკრეტული მომხმარებლით: /api/chat/?user_id=5
-            user_id = self.request.query_params.get("user_id")
-            if user_id:
-                qs = qs.filter(user_id=user_id)
+        if user.is_staff:
+            target_user_id = self.request.query_params.get("user_id")
+            if target_user_id:
+                qs = qs.filter(user_id=target_user_id)
             return qs
 
-        # ჩვეულებრივი მომხმარებელი ხედავს მხოლოდ საკუთარ დიალოგს
-        return qs.filter(user=self.request.user)
+        return qs.filter(user=user)
 
     def perform_create(self, serializer):
         request_user = self.request.user
 
+        # ადმინმა უნდა მიუთითოს 'user' (ვისთანაც მიდის დიალოგი), ხოლო ჩვეულებრივ იუზერზე
+        # დიალოგის მფლობელად ავტომატურად თავად request_user იწერება.
         if request_user.is_staff:
-            # ადმინმა უნდა მიუთითოს `user` (ვისთანაც მიდის დიალოგი)
             target_user = serializer.validated_data.get("user")
-            if not target_user:
-                raise serializers.ValidationError(
-                    {"user": "Admin must specify 'user' ID when sending a message."}
-                )
+            if target_user is None:
+                raise ValidationError({"user": "Admin must specify 'user' ID when sending a message."})
+            message = serializer.save(sender=request_user, user=target_user)
         else:
-            # ჩვეულებრივი მომხმარებლის დიალოგი ყოველთვის თავად მასზეა მიბმული
-            target_user = request_user
+            message = serializer.save(sender=request_user, user=request_user)
 
-        serializer.save(user=target_user, sender=request_user)
+        # ბაზაში შენახვისთანავე ვაგზავნით real-time event-ს WebSocket ჯგუფში (chat_user_<user_id>),
+        # რომ მომხმარებელმა GET /api/chat/-ის გარეშე მიიღოს შეტყობინება.
+        broadcast_chat_message(
+            ChatMessage.objects.select_related("sender").get(pk=message.pk)
+        )
