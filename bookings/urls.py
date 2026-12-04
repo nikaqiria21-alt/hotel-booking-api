@@ -3,6 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from .views import (
     BookingViewSet,
+    ChatMessageViewSet,
     HotelViewSet,
     RegisterView,
     RoomReviewListCreateView,

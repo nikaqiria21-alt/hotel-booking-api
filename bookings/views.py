@@ -11,6 +11,7 @@ from .models import Booking, Hotel, Review, Room  # bookings აპლიკა�
 from .permissions import IsAdminOrReadOnly, IsOwnerOrAdmin  # წვდომის უფლებების კლასები
 from .serializers import (
     BookingSerializer,
+    ChatMessageSerializer,
     HotelSerializer,
     RegisterSerializer,
     ReviewSerializer,
