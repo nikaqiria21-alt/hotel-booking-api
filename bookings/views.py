@@ -163,11 +163,19 @@ class RoomReviewListCreateView(generics.ListCreateAPIView):
 class ChatMessageViewSet(viewsets.ModelViewSet):
     """
     ჩათის შეტყობინებების REST API ViewSet.
-    - ჩვეულებრივი მომხმარებელი ხედავს მხოლოდ საკუთარ დიალოგს (user=request.user).
-    - staff/admin ხედავს ყველა დიალოგს ან ფილტრავს ?user_id=<id>-ით.
+    - ჩვეულებრივი მომხმარებელი ხედავს მხოლოდ საკუთარ დიალოგს (user=request.user) და შეუძლია შექმნას (POST).
+    - მესიჯების განახლება (PUT/PATCH) და წაშლა (DELETE) შეუძლია მხოლოდ ადმინს (is_staff).
+    - ადმინი ხედავს ყველა დიალოგს ან ფილტრავს ?user_id=<id>-ით.
     """
     serializer_class = ChatMessageSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    http_method_names = ["get", "post", "put", "patch", "delete", "head", "options"]
+
+    def get_permissions(self):
+        # წაშლა და განახლება მხოლოდ ადმინს (is_staff)
+        if self.action in ("update", "partial_update", "destroy"):
+            return [permissions.IsAuthenticated(), permissions.IsAdminUser()]
+        # წაკითხვა და ახალი მესიჯის შექმნა — ნებისმიერ ავტორიზებულ იუზერს (queryset მაინც ზღუდავს საკუთარზე)
+        return [permissions.IsAuthenticated()]
 
     def get_queryset(self):
         user = self.request.user
@@ -179,6 +187,7 @@ class ChatMessageViewSet(viewsets.ModelViewSet):
                 qs = qs.filter(user_id=target_user_id)
             return qs
 
+        # ჩვეულებრივი მომხმარებელი ხედავს მხოლოდ საკუთარ ჩათს (სხვის მესიჯებს ვერ ხედავს)
         return qs.filter(user=user)
 
     def perform_create(self, serializer):
@@ -194,8 +203,7 @@ class ChatMessageViewSet(viewsets.ModelViewSet):
         else:
             message = serializer.save(sender=request_user, user=request_user)
 
-        # ბაზაში შენახვისთანავე ვაგზავნით real-time event-ს WebSocket ჯგუფში (chat_user_<user_id>),
-        # რომ მომხმარებელმა GET /api/chat/-ის გარეშე მიიღოს შეტყობინება.
+        # ბაზაში შენახვისთანავე ვაგზავნით real-time event-ს WebSocket ჯგუფში (chat_user_<user_id>)
         broadcast_chat_message(
             ChatMessage.objects.select_related("sender").get(pk=message.pk)
         )
