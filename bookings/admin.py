@@ -1,5 +1,5 @@
 from django.contrib import admin  # Django-ს სტანდარტული Admin პანელი
-from .models import Booking, Hotel, Review, Room  # bookings აპლიკაციის მოდელები
+from .models import Booking, Hotel, Review, Room, ChatMessage  # bookings აპლიკაციის მოდელები
 
 
 @admin.register(Hotel)
