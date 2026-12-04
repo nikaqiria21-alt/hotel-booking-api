@@ -2,12 +2,12 @@ from datetime import date  # თარიღების პარსინგ�
 from django.core.exceptions import ValidationError as DjangoValidationError  # მოდელის clean()/save() ვალიდაციის შეცდომები
 from django.shortcuts import get_object_or_404  # ობიექტის პოვნა ან 404 დაბრუნება
 from drf_spectacular.utils import OpenApiParameter, extend_schema  # OpenAPI / Swagger დოკუმენტაციის ანოტაციები
-from rest_framework import generics, permissions, status, viewsets  # DRF views, permissions, HTTP სტატუსები და viewset-ები
+from rest_framework import generics, permissions, serializers, status, viewsets  # DRF views, permissions, serializers, HTTP სტატუსები და viewset-ები
 from rest_framework.decorators import action  # ViewSet-ში დამატებითი endpoint-ების (/pay/, /cancel/) დეკორატორი
 from rest_framework.response import Response  # DRF JSON პასუხის კლასი
 
 from .filters import RoomFilter  # ოთახების custom ფილტრი
-from .models import Booking, Hotel, Review, Room  # bookings აპლიკაციის მოდელები
+from .models import Booking, ChatMessage, Hotel, Review, Room  # bookings აპლიკაციის მოდელები
 from .permissions import IsAdminOrReadOnly, IsOwnerOrAdmin  # წვდომის უფლებების კლასები
 from .serializers import (
     BookingSerializer,
@@ -157,6 +157,8 @@ class RoomReviewListCreateView(generics.ListCreateAPIView):
             serializer.instance = existing
         else:
             serializer.save(user=self.request.user, room=room)
+
+
 @extend_schema(tags=["Chat"])
 class ChatMessageViewSet(viewsets.ModelViewSet):
     # მომხმარებელსა და ადმინს შორის შეტყობინებების სია და გაგზავნა
