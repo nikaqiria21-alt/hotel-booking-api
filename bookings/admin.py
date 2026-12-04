@@ -71,3 +71,10 @@ class ReviewAdmin(admin.ModelAdmin):
     # შეფასებების სიაში გამოსაჩენი ველები
     list_display = ("id", "user", "room", "rating", "created_at")
     list_filter = ("rating",)
+
+@admin.register(ChatMessage)
+class ChatMessageAdmin(admin.ModelAdmin):
+    # ადმინ პანელში ჩათის შეტყობინებების მონიტორინგი და ფილტრაცია
+    list_display = ("id", "user", "sender", "body", "is_read", "created_at")
+    list_filter = ("is_read", "created_at", "sender__is_staff")
+    search_fields = ("user__username", "sender__username", "body")

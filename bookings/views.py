@@ -156,3 +156,41 @@ class RoomReviewListCreateView(generics.ListCreateAPIView):
             serializer.instance = existing
         else:
             serializer.save(user=self.request.user, room=room)
+@extend_schema(tags=["Chat"])
+class ChatMessageViewSet(viewsets.ModelViewSet):
+    # მომხმარებელსა და ადმინს შორის შეტყობინებების სია და გაგზავნა
+    serializer_class = ChatMessageSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    http_method_names = ["get", "post", "head", "options"]  # ჩათის ისტორიის წაშლა/რედაქტირება დაბლოკილია
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False) or not self.request.user.is_authenticated:
+            return ChatMessage.objects.none()
+
+        qs = ChatMessage.objects.select_related("user", "sender")
+
+        if self.request.user.is_staff:
+            # ადმინს შეუძლია გაფილტროს კონკრეტული მომხმარებლით: /api/chat/?user_id=5
+            user_id = self.request.query_params.get("user_id")
+            if user_id:
+                qs = qs.filter(user_id=user_id)
+            return qs
+
+        # ჩვეულებრივი მომხმარებელი ხედავს მხოლოდ საკუთარ დიალოგს
+        return qs.filter(user=self.request.user)
+
+    def perform_create(self, serializer):
+        request_user = self.request.user
+
+        if request_user.is_staff:
+            # ადმინმა უნდა მიუთითოს `user` (ვისთანაც მიდის დიალოგი)
+            target_user = serializer.validated_data.get("user")
+            if not target_user:
+                raise serializers.ValidationError(
+                    {"user": "Admin must specify 'user' ID when sending a message."}
+                )
+        else:
+            # ჩვეულებრივი მომხმარებლის დიალოგი ყოველთვის თავად მასზეა მიბმული
+            target_user = request_user
+
+        serializer.save(user=target_user, sender=request_user)

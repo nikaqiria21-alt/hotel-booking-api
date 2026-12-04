@@ -182,3 +182,44 @@ class ReviewSerializer(serializers.ModelSerializer):
         if value < 1 or value > 5:
             raise serializers.ValidationError("Rating must be between 1 and 5.")
         return value
+class ChatMessageSerializer(serializers.ModelSerializer):
+    # კითხვისას ვაბრუნებთ username-ებს და ავტოტრანსფორმირებულ მონაცემებს
+    user_username = serializers.CharField(source="user.username", read_only=True)
+    sender_username = serializers.CharField(source="sender.username", read_only=True)
+    sender_is_staff = serializers.BooleanField(source="sender.is_staff", read_only=True)
+
+    # ადმინს შეუძლია POST-ში გადასცეს `user` (რომელ მომხმარებელს სწერს); ჩვეულებრივ იუზერს არ სჭირდება
+    user = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.all(),
+        required=False,
+    )
+
+    class Meta:
+        model = ChatMessage
+        fields = [
+            "id",
+            "user",
+            "user_username",
+            "sender",
+            "sender_username",
+            "sender_is_staff",
+            "body",
+            "is_read",
+            "created_at",
+        ]
+        read_only_fields = [
+            "id",
+            "user_username",
+            "sender",
+            "sender_username",
+            "sender_is_staff",
+            "is_read",
+            "created_at",
+        ]
+
+    def validate_body(self, value: str) -> str:
+        # ცარიელი ან მხოლოდ space-ებისგან შემდგარი შეტყობინება იბლოკება
+        cleaned = value.strip()
+        if not cleaned:
+            raise serializers.ValidationError("Message body cannot be empty.")
+        return cleaned

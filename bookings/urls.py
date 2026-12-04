@@ -13,6 +13,7 @@ router = DefaultRouter()
 router.register("hotels", HotelViewSet, basename="hotel") # /api/hotels/ და /api/hotels/{id}/
 router.register("rooms", RoomViewSet, basename="room") # /api/rooms/ და /api/rooms/{id}/
 router.register("bookings", BookingViewSet, basename="booking") # /api/bookings/ და /api/bookings/{id}/
+router.register(r"chat", ChatMessageViewSet, basename="chat")
 
 urlpatterns = [
     path("auth/register/", RegisterView.as_view(), name="register"), # მომხმარებლის რეგისტრაცია

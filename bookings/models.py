@@ -199,3 +199,26 @@ class Review(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user.username} -> {self.room} ({self.rating}/5)"
+
+class ChatMessage(models.Model):
+    # დიალოგის მფლობელი მომხმარებელი (ადმინთან მიმოწერის "თემა/ოთახი" თითო მომხმარებელზე)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="chat_threads",
+    )
+    # შეტყობინების რეალური გამგზავნი (შეიძლება იყოს თავად user ან staff/admin)
+    sender = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="sent_chat_messages",
+    )
+    body = models.TextField()  # შეტყობინების ტექსტი
+    is_read = models.BooleanField(default=False)  # წაკითხვის სტატუსი
+    created_at = models.DateTimeField(auto_now_add=True)  # გაგზავნის დრო
+
+    class Meta:
+        ordering = ["created_at"]  # შეტყობინებები ქრონოლოგიურად, ძველიდან ახლისკენ
+
+    def __str__(self) -> str:
+        return f"Chat({self.user.username}) from {self.sender.username}: {self.body[:30]}"
