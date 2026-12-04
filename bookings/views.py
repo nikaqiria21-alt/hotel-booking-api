@@ -1,14 +1,14 @@
-from datetime import date
-from django.core.exceptions import ValidationError as DjangoValidationError
-from django.shortcuts import get_object_or_404
-from drf_spectacular.utils import OpenApiParameter, extend_schema
-from rest_framework import generics, permissions, status, viewsets
-from rest_framework.decorators import action
-from rest_framework.response import Response
+from datetime import date  # თარიღების პარსინგისთვის (check_in / check_out query პარამეტრები)
+from django.core.exceptions import ValidationError as DjangoValidationError  # მოდელის clean()/save() ვალიდაციის შეცდომები
+from django.shortcuts import get_object_or_404  # ობიექტის პოვნა ან 404 დაბრუნება
+from drf_spectacular.utils import OpenApiParameter, extend_schema  # OpenAPI / Swagger დოკუმენტაციის ანოტაციები
+from rest_framework import generics, permissions, status, viewsets  # DRF views, permissions, HTTP სტატუსები და viewset-ები
+from rest_framework.decorators import action  # ViewSet-ში დამატებითი endpoint-ების (/pay/, /cancel/) დეკორატორი
+from rest_framework.response import Response  # DRF JSON პასუხის კლასი
 
-from .filters import RoomFilter
-from .models import Booking, Hotel, Review, Room
-from .permissions import IsAdminOrReadOnly, IsOwnerOrAdmin
+from .filters import RoomFilter  # ოთახების custom ფილტრი
+from .models import Booking, Hotel, Review, Room  # bookings აპლიკაციის მოდელები
+from .permissions import IsAdminOrReadOnly, IsOwnerOrAdmin  # წვდომის უფლებების კლასები
 from .serializers import (
     BookingSerializer,
     HotelSerializer,
@@ -20,21 +20,24 @@ from .serializers import (
 
 @extend_schema(tags=["Auth"])
 class RegisterView(generics.CreateAPIView):
+    # ახალი მომხმარებლის რეგისტრაციის endpoint
     serializer_class = RegisterSerializer
-    permission_classes = [permissions.AllowAny] # რეგისტრაცია ღიაა ყველასთვის
+    permission_classes = [permissions.AllowAny]  # რეგისტრაცია ღიაა ყველასთვის
 
 
 @extend_schema(tags=["Hotels"])
 class HotelViewSet(viewsets.ModelViewSet):
+    # სასტუმროების სრული CRUD (GET, POST, PUT, PATCH, DELETE)
     queryset = Hotel.objects.all()
     serializer_class = HotelSerializer
-    permission_classes = [IsAdminOrReadOnly] # წაკითხვა ყველასთვის, შექმნა/შეცვლა/წაშლა მხოლოდ ადმინისთვის
-    filterset_fields = ["city", "has_breakfast", "has_pool", "has_parking", "has_wifi"] # ფილტრაციის ველები
-    search_fields = ["name", "city", "address", "description"] # საძიებო ველები (მისამართის ჩათვლით)
+    permission_classes = [IsAdminOrReadOnly]  # კითხულობს ყველა, ცვლის/ქმნის/შლის მხოლოდ admin/staff
+    filterset_fields = ["city", "has_breakfast", "has_pool", "has_parking", "has_wifi"]  # ზუსტი ფილტრები
+    search_fields = ["name", "city", "address", "description"]  # ტექსტური ძებნა მისამართის ჩათვლით
 
 
 @extend_schema(tags=["Rooms"])
 class RoomViewSet(viewsets.ModelViewSet):
+    # ნომრების CRUD + ფილტრაცია, ძებნა, სორტირება და თავისუფალი თარიღების შემოწმება
     serializer_class = RoomSerializer
     permission_classes = [IsAdminOrReadOnly]
     filterset_class = RoomFilter
@@ -48,13 +51,18 @@ class RoomViewSet(viewsets.ModelViewSet):
         ]
     )
     def list(self, request, *args, **kwargs):
+        # Swagger-ში check_in და check_out query პარამეტრების აღწერისთვის
         return super().list(request, *args, **kwargs)
 
     def get_queryset(self):
+        # ვაoptimal-ებთ SQL მოთხოვნებს select_related და prefetch_related-ით
         qs = Room.objects.select_related("hotel").prefetch_related("reviews")
-        if not (self.request.user.is_authenticated and self.request.user.is_staff):
-            qs = qs.filter(is_active=True) # არა-სტაფ მომხმარებელს მხოლოდ აქტიური ნომრები უჩანს
 
+        # არა-ადმინ მომხმარებელს მხოლოდ აქტიური ნომრები უჩანს
+        if not (self.request.user.is_authenticated and self.request.user.is_staff):
+            qs = qs.filter(is_active=True)
+
+        # თუ მითითებულია check_in და check_out, გამოვრიცხავთ მაგ პერიოდში დაკავებულ ნომრებს
         check_in_str = self.request.query_params.get("check_in")
         check_out_str = self.request.query_params.get("check_out")
         if check_in_str and check_out_str:
@@ -71,30 +79,36 @@ class RoomViewSet(viewsets.ModelViewSet):
                         check_in__lt=check_out,
                         check_out__gt=check_in,
                     ).values_list("room_id", flat=True)
-                    qs = qs.exclude(id__in=busy_room_ids) # გამოვრიცხავთ მოცემულ თარიღებში დაკავებულ ნომრებს
+                    qs = qs.exclude(id__in=busy_room_ids)
             except ValueError:
+                # არასწორი თარიღის ფორმატისას თარიღის ფილტრს უგულებელვყოფთ
                 pass
+
         return qs
 
 
 @extend_schema(tags=["Bookings"])
 class BookingViewSet(viewsets.ModelViewSet):
+    # ჯავშნების მართვა: ავტორიზებული მომხმარებელი ხედავს მხოლოდ თავის ჯავშნებს, ადმინი — ყველას
     serializer_class = BookingSerializer
     permission_classes = [permissions.IsAuthenticated, IsOwnerOrAdmin]
 
     def get_queryset(self):
+        # Swagger schema გენერირებისას ან არაავტორიზებული მოთხოვნისას ცარიელ queryset-ს ვაბრუნებთ
         if getattr(self, "swagger_fake_view", False) or not self.request.user.is_authenticated:
             return Booking.objects.none()
         qs = Booking.objects.select_related("room", "room__hotel", "user")
         if self.request.user.is_staff:
-            return qs.all() # ადმინი ხედავს ყველა ჯავშანს
-        return qs.filter(user=self.request.user) # ჩვეულებრივი მომხმარებელი ხედავს მხოლოდ საკუთარ ჯავშნებს
+            return qs.all()
+        return qs.filter(user=self.request.user)
 
     def perform_create(self, serializer):
-        serializer.save(user=self.request.user) # ჯავშანს ავტომატურად მივაბამთ მიმდინარე მომხმარებელს
+        # ჯავშნის ავტორად ყოველთვის იწერება მიმდინარე ავტორიზებული მომხმარებელი
+        serializer.save(user=self.request.user)
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
+        # ჯავშნის გაუქმება (/api/bookings/<id>/cancel/)
         booking = self.get_object()
         try:
             booking.cancel()
@@ -104,6 +118,7 @@ class BookingViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"])
     def pay(self, request, pk=None):
+        # ჯავშნის გადახდულად მონიშვნა (/api/bookings/<id>/pay/)
         booking = self.get_object()
         try:
             booking.mark_paid()
@@ -120,6 +135,7 @@ class BookingViewSet(viewsets.ModelViewSet):
 
 @extend_schema(tags=["Reviews"])
 class RoomReviewListCreateView(generics.ListCreateAPIView):
+    # კონკრეტული ნომრის შეფასებების სია და დამატება/განახლება (/api/rooms/<room_id>/reviews/)
     serializer_class = ReviewSerializer
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
 
@@ -131,10 +147,11 @@ class RoomReviewListCreateView(generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         room = get_object_or_404(Room, pk=self.kwargs["room_id"])
-        existing = Review.objects.filter(user=self.request.user, room=room).first() # ვამოწმებთ არსებულ შეფასებას
+        # თუ მომხმარებელს ამ ნომერზე უკვე აქვს შეფასება, ვაახლებთ, სხვა შემთხვევაში ვქმნით ახალს
+        existing = Review.objects.filter(user=self.request.user, room=room).first()
         if existing:
             existing.rating = serializer.validated_data["rating"]
-            existing.comment = serializer.validated_data.get("comment", "")
+            existing.comment = serializer.validated_data.get("comment", existing.comment)
             existing.save()
             serializer.instance = existing
         else:

@@ -1,29 +1,73 @@
-# bookings/admin.py
-from django.contrib import admin
-from .models import Booking, Hotel, Review, Room
+from django.contrib import admin  # Django-ს სტანდარტული Admin პანელი
+from .models import Booking, Hotel, Review, Room  # bookings აპლიკაციის მოდელები
 
 
 @admin.register(Hotel)
 class HotelAdmin(admin.ModelAdmin):
-    list_display = ("name", "city", "has_breakfast", "has_pool", "has_parking", "has_wifi")
-    list_filter = ("city", "has_breakfast", "has_pool", "has_parking", "has_wifi")
-    search_fields = ("name", "city")
+    # სასტუმროების სიაში გამოსაჩენი ველები
+    list_display = (
+        "name",
+        "city",
+        "address",
+        "has_breakfast",
+        "has_pool",
+        "has_parking",
+        "has_wifi",
+    )
+
+    # ფილტრაცია მარჯვენა პანელზე
+    list_filter = (
+        "city",
+        "has_breakfast",
+        "has_pool",
+        "has_parking",
+        "has_wifi",
+    )
+
+    # ძებნა სახელით, ქალაქითა და მისამართით
+    search_fields = ("name", "city", "address")
+
+    # ადმინს კოორდინატების შეყვანა არ სჭირდება — google_maps_url ავტომატურად ჩანს
+    exclude = ("latitude", "longitude")
+    readonly_fields = ("google_maps_url",)
 
 
 @admin.register(Room)
 class RoomAdmin(admin.ModelAdmin):
-    list_display = ("number", "hotel", "room_type", "price_per_night", "capacity", "is_active")
+    # ნომრების სიაში გამოსაჩენი ველები
+    list_display = (
+        "number",
+        "hotel",
+        "room_type",
+        "price_per_night",
+        "capacity",
+        "is_active",
+    )
+
     list_filter = ("room_type", "is_active", "hotel__city")
     search_fields = ("number", "hotel__name")
 
 
 @admin.register(Booking)
 class BookingAdmin(admin.ModelAdmin):
-    list_display = ("id", "user", "room", "check_in", "check_out", "guests", "status", "total_price", "paid_at")
+    # ჯავშნების სიაში გამოსაჩენი ველები
+    list_display = (
+        "id",
+        "user",
+        "room",
+        "check_in",
+        "check_out",
+        "guests",
+        "status",
+        "total_price",
+        "paid_at",
+    )
+
     list_filter = ("status", "check_in")
 
 
 @admin.register(Review)
 class ReviewAdmin(admin.ModelAdmin):
+    # შეფასებების სიაში გამოსაჩენი ველები
     list_display = ("id", "user", "room", "rating", "created_at")
     list_filter = ("rating",)

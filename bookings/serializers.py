@@ -1,4 +1,4 @@
-from urllib.parse import quote_plus  # ტექსტის URL-უსაფრთხო ფორმატში გადასაყვანად
+from urllib.parse import quote_plus  # მისამართის ტექსტის URL-უსაფრთხო ფორმატში გადასაყვანად
 from django.contrib.auth import get_user_model  # პროექტის აქტიური User მოდელის მისაღებად
 from django.contrib.auth.password_validation import validate_password  # პაროლის სირთულის შესამოწმებლად
 from django.utils import timezone  # მიმდინარე თარიღის შესამოწმებლად
@@ -37,7 +37,7 @@ class RegisterSerializer(serializers.ModelSerializer):
 
 
 class HotelSerializer(serializers.ModelSerializer):
-    # ვირტუალური ველი, რომელიც მოდელში არ ინახება და API პასუხში გენერირდება
+    # ვირტუალური ველი, რომელიც მოდელში არ ინახება და API პასუხში მისამართიდან გენერირდება
     google_maps_url = serializers.SerializerMethodField()
 
     class Meta:
@@ -48,34 +48,31 @@ class HotelSerializer(serializers.ModelSerializer):
             "city",
             "address",
             "description",
-            "latitude",
-            "longitude",
             "google_maps_url",
             "has_breakfast",
             "has_pool",
             "has_parking",
             "has_wifi",
         ]
-        read_only_fields = ["id", "google_maps_url"]  # ეს ველები პასუხში ავტომატურად იქმნება
+        read_only_fields = ["id", "google_maps_url"]  # id და google_maps_url ავტომატურად იქმნება
 
     def get_google_maps_url(self, obj: Hotel) -> str:
-        # თუ კოორდინატები შევსებულია, პირდაპირ ზუსტ წერტილზე (lat,lng) ვაბრუნებთ ბმულს
-        if obj.latitude is not None and obj.longitude is not None:
-            return f"https://www.google.com/maps/search/?api=1&query={obj.latitude},{obj.longitude}"
-
-        country = "Georgia"  # ძებნის ქვეყანა ცალკე ცვლადად
-        raw_parts = [obj.name, obj.address, obj.city, country]  # ლოკაციის ველები თანმიმდევრობით
-        clean_parts = []  # საბოლოო, დუბლირებისგან გაწმენდილი ნაწილები
+        # ვადგენთ საძიებო მისამართს სასტუმროს სახელიდან, მისამართიდან, ქალაქიდან და ქვეყნიდან
+        country = "Georgia"
+        raw_parts = [obj.name, obj.address, obj.city, country]
+        clean_parts = []
 
         for part in raw_parts:
-            # ვამოწმებთ, რომ ნაწილი არაცარიელია
+            # ვამოწმებთ, რომ ველი ცარიელი არ იყოს და დუბლირებული სიტყვები არ ჩაიწეროს
             if part and str(part).strip():
                 text = str(part).strip()
-                # ვამატებთ მხოლოდ მაშინ, თუ იგივე ტექსტი უკვე არ არის დამატებული
                 if text.lower() not in " ".join(clean_parts).lower():
                     clean_parts.append(text)
 
-        # ვაერთიანებთ მძიმით და ვუკეთებთ URL-უსაფრთხო კოდირებას
+        if not clean_parts:
+            return "https://www.google.com/maps/search/?api=1&query="
+
+        # ვაკოდირებთ შეკრებილ მისამართს URL-უსაფრთხო ფორმატში
         encoded_query = quote_plus(", ".join(clean_parts))
         return f"https://www.google.com/maps/search/?api=1&query={encoded_query}"
 
