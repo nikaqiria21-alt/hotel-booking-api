@@ -36,6 +36,30 @@ class HotelViewSet(viewsets.ModelViewSet):
     filterset_fields = ["city", "has_breakfast", "has_pool", "has_parking", "has_wifi"]  # ზუსტი ფილტრები
     search_fields = ["name", "city", "address", "description"]  # ტექსტური ძებნა მისამართის ჩათვლით
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "lang",
+                str,
+                description="Target language code for hotel description translation (e.g. ka, en, ru)",
+            )
+        ]
+    )
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "lang",
+                str,
+                description="Target language code for hotel description translation (e.g. ka, en, ru)",
+            )
+        ]
+    )
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
+
 
 @extend_schema(tags=["Rooms"])
 class RoomViewSet(viewsets.ModelViewSet):
@@ -164,9 +188,8 @@ class RoomReviewListCreateView(generics.ListCreateAPIView):
 class ChatMessageViewSet(viewsets.ModelViewSet):
     # ჩათის შეტყობინებების REST API ViewSet.
     # ჩვეულებრივი მომხმარებელი ხედავს მხოლოდ საკუთარ დიალოგს (user=request.user) და შეუძლია შექმნას (POST).
-    #მესიჯების განახლება (PUT/PATCH) და წაშლა (DELETE) შეუძლია მხოლოდ ადმინს (is_staff).
-    #- ადმინი ხედავს ყველა დიალოგს ან ფილტრავს ?user_id=<id>-ით.
-    
+    # მესიჯების განახლება (PUT/PATCH) და წაშლა (DELETE) შეუძლია მხოლოდ ადმინს (is_staff).
+    # ადმინი ხედავს ყველა დიალოგს ან ფილტრავს ?user_id=<id>-ით.
 
     serializer_class = ChatMessageSerializer
     http_method_names = ["get", "post", "put", "patch", "delete", "head", "options"]

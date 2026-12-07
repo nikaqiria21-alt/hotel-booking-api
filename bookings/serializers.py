@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from .models import Booking, ChatMessage, Hotel, Review, Room
+from .translator import HotelTranslator
 
 User = get_user_model()
 
@@ -41,6 +42,18 @@ class HotelSerializer(serializers.ModelSerializer):
             "has_wifi",
             "google_maps_url",
         ]
+
+    def to_representation(self, instance: Hotel) -> dict:
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        target_lang = (request.query_params.get("lang") or "").strip().lower() if request else ""
+
+        # ვთარგმნით მხოლოდ მაშინ, როცა GET მოთხოვნაში გადაცემულია ?lang=... (მაგ. ?lang=ka ან ?lang=en)
+        if target_lang and data.get("description"):
+            translator = HotelTranslator(target_lang=target_lang)
+            data["description"] = translator.translate(data["description"], target_lang=target_lang)
+
+        return data
 
 
 class RoomSerializer(serializers.ModelSerializer):
