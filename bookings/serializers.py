@@ -157,15 +157,18 @@ class ChatMessageSerializer(serializers.ModelSerializer):
             "user": {"required": False, "allow_null": True},
         }
 class EmailOrUsernameLoginSerializer(serializers.Serializer):
-    # სამივე ველი ჩანს სქემაში (`username`, `email`, `password`) და არცერთი არ არის მკაცრად სავალდებულო ცალ-ცალკე,
-    # რადგან მომხმარებელს შეუძლია შევიდეს ან `username`-ით, ან `email`-ით
+    """
+    Swagger-ში / JSON body-ში აჩვენებს `username`, `email` და `password` ველებს.
+    მომხმარებელს შეუძლია შევიდეს როგორც `email`-ით, ისე `username`-ით.
+    """
+
     username = serializers.CharField(
         required=False,
         allow_blank=True,
         write_only=True,
         default="",
     )
-    email = serializers.CharField(
+    email = serializers.EmailField(
         required=False,
         allow_blank=True,
         write_only=True,
@@ -182,7 +185,7 @@ class EmailOrUsernameLoginSerializer(serializers.Serializer):
         email_input = (attrs.get("email") or "").strip()
         password = attrs.get("password")
 
-        # ვიღებთ მნიშვნელობას `email` ან `username` ველიდან (ან თუ `username` ველში ჩაწერეს email)
+        # ვიღებთ მნიშვნელობას `email` ან `username` ველიდან
         identifier = email_input or username_input
 
         if not identifier or not password:
@@ -192,15 +195,13 @@ class EmailOrUsernameLoginSerializer(serializers.Serializer):
 
         resolved_username = identifier
 
-        # ვეძებთ მომხმარებელს email-ით (დიდი/პატარა ასოების გარეშე)
+        # ვეძებთ მომხმარებელს email-ით (case-insensitive)
         user_by_email = User.objects.filter(email__iexact=identifier).first()
         if user_by_email:
             resolved_username = user_by_email.get_username()
         elif "@" in identifier:
-            # თუ email ფორმატია და ბაზაში ასეთი email არ არსებობს
             raise serializers.ValidationError({"detail": "Invalid credentials."})
 
-        # Django-ს `authenticate()` ამოწმებს `username` და `password` წყვილს
         request = self.context.get("request")
         user = authenticate(request=request, username=resolved_username, password=password)
 
@@ -210,7 +211,6 @@ class EmailOrUsernameLoginSerializer(serializers.Serializer):
         if not user.is_active:
             raise serializers.ValidationError({"detail": "User account is disabled."})
 
-        # SimpleJWT ტოკენების გენერაცია
         refresh = RefreshToken.for_user(user)
 
         return {

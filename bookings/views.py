@@ -239,15 +239,12 @@ class ChatMessageViewSet(viewsets.ModelViewSet):
         broadcast_chat_message(
             ChatMessage.objects.select_related("sender").get(pk=message.pk)
         )
-@extend_schema(tags=["auth"])
+@extend_schema(tags=["auth"], request=EmailOrUsernameLoginSerializer)
 class LoginView(APIView):
-    # Login endpoint ყველასთვის ხელმისაწვდომია (`AllowAny`)
     permission_classes = [permissions.AllowAny]
     serializer_class = EmailOrUsernameLoginSerializer
 
     def post(self, request):
-        # ვალიდაციას ვუკეთებთ შემოსულ მონაცემებს (`username`, `email`, `password`)
         serializer = self.serializer_class(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
-        # ვაბრუნებთ SimpleJWT-ის `refresh` და `access` ტოკენებს (`200 OK`)
         return Response(serializer.validated_data, status=status.HTTP_200_OK)
