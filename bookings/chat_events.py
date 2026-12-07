@@ -3,10 +3,10 @@ from channels.layers import get_channel_layer
 
 
 def broadcast_chat_message(message) -> None:
-    """
-    აგზავნის ახალ ChatMessage-ს შესაბამისი მომხმარებლის WebSocket ჯგუფში
-    (chat_user_<user_id>), რომ მომხმარებელმა GET /api/chat/-ის გარეშე მიიღოს.
-    """
+    
+    #აგზავნის ახალ ChatMessage-ს შესაბამისი მომხმარებლის WebSocket ჯგუფში
+    #(chat_user_<user_id>), რომ მომხმარებელმა GET /api/chat/-ის გარეშე მიიღოს.
+    
     channel_layer = get_channel_layer()
     if channel_layer is None:
         return

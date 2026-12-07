@@ -162,12 +162,11 @@ class RoomReviewListCreateView(generics.ListCreateAPIView):
 
 @extend_schema(tags=["Chat"])
 class ChatMessageViewSet(viewsets.ModelViewSet):
-    """
-    ჩათის შეტყობინებების REST API ViewSet.
-    - ჩვეულებრივი მომხმარებელი ხედავს მხოლოდ საკუთარ დიალოგს (user=request.user) და შეუძლია შექმნას (POST).
-    - მესიჯების განახლება (PUT/PATCH) და წაშლა (DELETE) შეუძლია მხოლოდ ადმინს (is_staff).
-    - ადმინი ხედავს ყველა დიალოგს ან ფილტრავს ?user_id=<id>-ით.
-    """
+    # ჩათის შეტყობინებების REST API ViewSet.
+    # ჩვეულებრივი მომხმარებელი ხედავს მხოლოდ საკუთარ დიალოგს (user=request.user) და შეუძლია შექმნას (POST).
+    #მესიჯების განახლება (PUT/PATCH) და წაშლა (DELETE) შეუძლია მხოლოდ ადმინს (is_staff).
+    #- ადმინი ხედავს ყველა დიალოგს ან ფილტრავს ?user_id=<id>-ით.
+    
 
     serializer_class = ChatMessageSerializer
     http_method_names = ["get", "post", "put", "patch", "delete", "head", "options"]
