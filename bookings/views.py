@@ -5,11 +5,12 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema  # OpenAPI / S
 from rest_framework import generics, permissions, serializers, status, viewsets  # DRF views, permissions, serializers, HTTP სტატუსები და viewset-ები
 from rest_framework.decorators import action  # ViewSet-ში დამატებითი endpoint-ების (/pay/, /cancel/) დეკორატორი
 from rest_framework.response import Response  # DRF JSON პასუხის კლასი
-
 from .chat_events import broadcast_chat_message  # WebSocket ჯგუფში (chat_user_<id>) რეალურ დროში მესიჯის გაგზავნის helper
 from .filters import RoomFilter  # ოთახების custom ფილტრი
 from .models import Booking, ChatMessage, Hotel, Review, Room  # bookings აპლიკაციის მოდელები
 from .permissions import IsAdminOrReadOnly, IsOwnerOrAdmin  # წვდომის უფლებების კლასები
+from rest_framework.views import APIView
+from .serializers import EmailOrUsernameLoginSerializer
 from .serializers import (
     BookingSerializer,
     ChatMessageSerializer,
@@ -238,3 +239,15 @@ class ChatMessageViewSet(viewsets.ModelViewSet):
         broadcast_chat_message(
             ChatMessage.objects.select_related("sender").get(pk=message.pk)
         )
+@extend_schema(tags=["auth"])
+class LoginView(APIView):
+    # Login endpoint ყველასთვის ხელმისაწვდომია (`AllowAny`)
+    permission_classes = [permissions.AllowAny]
+    serializer_class = EmailOrUsernameLoginSerializer
+
+    def post(self, request):
+        # ვალიდაციას ვუკეთებთ შემოსულ მონაცემებს (`username`, `email`, `password`)
+        serializer = self.serializer_class(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        # ვაბრუნებთ SimpleJWT-ის `refresh` და `access` ტოკენებს (`200 OK`)
+        return Response(serializer.validated_data, status=status.HTTP_200_OK)
