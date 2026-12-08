@@ -23,70 +23,6 @@ class RegisterSerializer(serializers.ModelSerializer):
             password=validated_data["password"],
         )
 
-
-class EmailOrUsernameLoginSerializer(serializers.Serializer):
-    """
-    Login endpoint-ის სხემაში აჩვენებს `username`, `email` და `password` ველებს.
-    მომხმარებელს შეუძლია შევიდეს როგორც `email`-ით, ისე `username`-ით.
-    """
-
-    username = serializers.CharField(
-        required=False,
-        allow_blank=True,
-        write_only=True,
-        default="",
-    )
-    email = serializers.CharField(
-        required=False,
-        allow_blank=True,
-        write_only=True,
-        default="",
-    )
-    password = serializers.CharField(
-        required=True,
-        write_only=True,
-        style={"input_type": "password"},
-    )
-
-    def validate(self, attrs):
-        username_input = (attrs.get("username") or "").strip()
-        email_input = (attrs.get("email") or "").strip()
-        password = attrs.get("password")
-
-        # უპირატესობას ვაძლევთ `email`-ს თუ შევსებულია, წინააღმდეგ შემთხვევაში ვიღებთ `username`-ს
-        identifier = email_input or username_input
-
-        if not identifier or not password:
-            raise serializers.ValidationError(
-                {"detail": "Username or email and password are required."}
-            )
-
-        resolved_username = identifier
-
-        # ვეძებთ მომხმარებელს email-ით (case-insensitive)
-        user_by_email = User.objects.filter(email__iexact=identifier).first()
-        if user_by_email:
-            resolved_username = user_by_email.get_username()
-        elif "@" in identifier:
-            raise serializers.ValidationError({"detail": "Invalid credentials."})
-
-        request = self.context.get("request")
-        user = authenticate(request=request, username=resolved_username, password=password)
-
-        if not user:
-            raise serializers.ValidationError({"detail": "Invalid credentials."})
-
-        if not user.is_active:
-            raise serializers.ValidationError({"detail": "User account is disabled."})
-
-        refresh = RefreshToken.for_user(user)
-
-        return {
-            "refresh": str(refresh),
-            "access": str(refresh.access_token),
-        }
-
-
 class HotelSerializer(serializers.ModelSerializer):
     # ავტომატურად დაგენერირებული Google Maps ბმული (name, address, city-ის მიხედვით)
     google_maps_url = serializers.ReadOnlyField()
@@ -225,4 +161,61 @@ class ChatMessageSerializer(serializers.ModelSerializer):
         read_only_fields = ["sender", "created_at"]
         extra_kwargs = {
             "user": {"required": False, "allow_null": True},
+        }
+class EmailOrUsernameLoginSerializer(serializers.Serializer):
+    """
+    Login endpoint-ის სხემაში აჩვენებს `username`, `email` და `password` ველებს (`"string"`).
+    მომხმარებელს შეუძლია შევიდეს როგორც `email`-ით, ისე `username`-ით.
+    """
+
+    username = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        write_only=True,
+    )
+    email = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        write_only=True,
+    )
+    password = serializers.CharField(
+        required=True,
+        write_only=True,
+        style={"input_type": "password"},
+    )
+
+    def validate(self, attrs):
+        username_input = (attrs.get("username") or "").strip()
+        email_input = (attrs.get("email") or "").strip()
+        password = attrs.get("password")
+
+        identifier = email_input or username_input
+
+        if not identifier or not password:
+            raise serializers.ValidationError(
+                {"detail": "Username or email and password are required."}
+            )
+
+        resolved_username = identifier
+
+        user_by_email = User.objects.filter(email__iexact=identifier).first()
+        if user_by_email:
+            resolved_username = user_by_email.get_username()
+        elif "@" in identifier:
+            raise serializers.ValidationError({"detail": "Invalid credentials."})
+
+        request = self.context.get("request")
+        user = authenticate(request=request, username=resolved_username, password=password)
+
+        if not user:
+            raise serializers.ValidationError({"detail": "Invalid credentials."})
+
+        if not user.is_active:
+            raise serializers.ValidationError({"detail": "User account is disabled."})
+
+        refresh = RefreshToken.for_user(user)
+
+        return {
+            "refresh": str(refresh),
+            "access": str(refresh.access_token),
         }
