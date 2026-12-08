@@ -5,7 +5,15 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import Booking, ChatMessage, Hotel, Review, Room
+from .models import (
+    Booking,
+    ChatMessage,
+    Hotel,
+    HotelImage,
+    Review,
+    Room,
+    RoomImage,
+)
 
 User = get_user_model()
 
@@ -93,9 +101,42 @@ class EmailOrUsernameLoginSerializer(serializers.Serializer):
         }
 
 
+class HotelImageSerializer(serializers.ModelSerializer):
+    image_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = HotelImage
+        fields = ["id", "hotel", "image", "image_url", "caption", "is_main", "created_at"]
+        read_only_fields = ["id", "hotel", "image_url", "created_at"]
+
+    def get_image_url(self, obj: HotelImage) -> str | None:
+        if not obj.image:
+            return None
+        request = self.context.get("request")
+        url = obj.image.url
+        return request.build_absolute_uri(url) if request else url
+
+
+class RoomImageSerializer(serializers.ModelSerializer):
+    image_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = RoomImage
+        fields = ["id", "room", "image", "image_url", "caption", "is_main", "created_at"]
+        read_only_fields = ["id", "room", "image_url", "created_at"]
+
+    def get_image_url(self, obj: RoomImage) -> str | None:
+        if not obj.image:
+            return None
+        request = self.context.get("request")
+        url = obj.image.url
+        return request.build_absolute_uri(url) if request else url
+
+
 class HotelSerializer(serializers.ModelSerializer):
-    # ავტომატურად დაგენერირებული Google Maps ბმული (name, address, city-ის მიხედვით)
+    # ავტომატურად დაგენერირებული Google Maps ბმული და სასტუმროს სურათები
     google_maps_url = serializers.ReadOnlyField()
+    images = HotelImageSerializer(many=True, read_only=True)
 
     class Meta:
         model = Hotel
@@ -110,6 +151,7 @@ class HotelSerializer(serializers.ModelSerializer):
             "has_parking",
             "has_wifi",
             "google_maps_url",
+            "images",
         ]
 
     def to_representation(self, instance: Hotel) -> dict:
@@ -131,11 +173,12 @@ class HotelSerializer(serializers.ModelSerializer):
 
 
 class RoomSerializer(serializers.ModelSerializer):
-    # დამატებითი გამოთვლადი ველები მოდელიდან
+    # დამატებითი გამოთვლადი ველები და ოთახის ფოტოები
     services = serializers.ReadOnlyField()
     average_rating = serializers.ReadOnlyField()
     hotel_name = serializers.CharField(source="hotel.name", read_only=True)
     hotel_city = serializers.CharField(source="hotel.city", read_only=True)
+    images = RoomImageSerializer(many=True, read_only=True)
 
     class Meta:
         model = Room
@@ -156,6 +199,7 @@ class RoomSerializer(serializers.ModelSerializer):
             "wifi_available",
             "services",
             "average_rating",
+            "images",
         ]
 
 

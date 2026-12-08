@@ -5,20 +5,23 @@ from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, permissions, serializers, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .chat_events import broadcast_chat_message
 from .filters import RoomFilter
-from .models import Booking, ChatMessage, Hotel, Review, Room
+from .models import Booking, ChatMessage, Hotel, HotelImage, Review, Room, RoomImage
 from .permissions import IsAdminOrReadOnly, IsOwnerOrAdmin
 from .serializers import (
     BookingSerializer,
     ChatMessageSerializer,
     EmailOrUsernameLoginSerializer,
+    HotelImageSerializer,
     HotelSerializer,
     RegisterSerializer,
     ReviewSerializer,
+    RoomImageSerializer,
     RoomSerializer,
 )
 
@@ -42,7 +45,7 @@ class LoginView(APIView):
 
 @extend_schema(tags=["Hotels"])
 class HotelViewSet(viewsets.ModelViewSet):
-    queryset = Hotel.objects.all()
+    queryset = Hotel.objects.prefetch_related("images").all()
     serializer_class = HotelSerializer
     permission_classes = [IsAdminOrReadOnly]
     filterset_fields = ["city", "has_breakfast", "has_pool", "has_parking", "has_wifi"]
@@ -72,6 +75,39 @@ class HotelViewSet(viewsets.ModelViewSet):
     def retrieve(self, request, *args, **kwargs):
         return super().retrieve(request, *args, **kwargs)
 
+    @extend_schema(
+        request=HotelImageSerializer,
+        responses={201: HotelImageSerializer},
+    )
+    @action(
+        detail=True,
+        methods=["post"],
+        permission_classes=[permissions.IsAdminUser],
+        parser_classes=[MultiPartParser, FormParser],
+        url_path="images",
+    )
+    def upload_image(self, request, pk=None):
+        # სასტუმროს სურათის ატვირთვა მხოლოდ ადმინისტრატორისთვის: POST /api/hotels/<id>/images/
+        hotel = self.get_object()
+        serializer = HotelImageSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        serializer.save(hotel=hotel)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @action(
+        detail=True,
+        methods=["delete"],
+        permission_classes=[permissions.IsAdminUser],
+        url_path=r"images/(?P<image_id>\d+)",
+    )
+    def delete_image(self, request, pk=None, image_id=None):
+        # სასტუმროს სურათის წაშლა: DELETE /api/hotels/<id>/images/<image_id>/
+        hotel = self.get_object()
+        img = get_object_or_404(HotelImage, pk=image_id, hotel=hotel)
+        img.image.delete(save=False)
+        img.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 @extend_schema(tags=["Rooms"])
 class RoomViewSet(viewsets.ModelViewSet):
@@ -91,7 +127,7 @@ class RoomViewSet(viewsets.ModelViewSet):
         return super().list(request, *args, **kwargs)
 
     def get_queryset(self):
-        qs = Room.objects.select_related("hotel").prefetch_related("reviews")
+        qs = Room.objects.select_related("hotel").prefetch_related("reviews", "images")
 
         if not (self.request.user.is_authenticated and self.request.user.is_staff):
             qs = qs.filter(is_active=True)
@@ -117,6 +153,39 @@ class RoomViewSet(viewsets.ModelViewSet):
                 pass
 
         return qs
+
+    @extend_schema(
+        request=RoomImageSerializer,
+        responses={201: RoomImageSerializer},
+    )
+    @action(
+        detail=True,
+        methods=["post"],
+        permission_classes=[permissions.IsAdminUser],
+        parser_classes=[MultiPartParser, FormParser],
+        url_path="images",
+    )
+    def upload_image(self, request, pk=None):
+        # ოთახის სურათის ატვირთვა მხოლოდ ადმინისტრატორისთვის: POST /api/rooms/<id>/images/
+        room = self.get_object()
+        serializer = RoomImageSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        serializer.save(room=room)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @action(
+        detail=True,
+        methods=["delete"],
+        permission_classes=[permissions.IsAdminUser],
+        url_path=r"images/(?P<image_id>\d+)",
+    )
+    def delete_image(self, request, pk=None, image_id=None):
+        # ოთახის სურათის წაშლა: DELETE /api/rooms/<id>/images/<image_id>/
+        room = self.get_object()
+        img = get_object_or_404(RoomImage, pk=image_id, room=room)
+        img.image.delete(save=False)
+        img.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @extend_schema(tags=["Bookings"])

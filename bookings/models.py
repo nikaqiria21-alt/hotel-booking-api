@@ -37,6 +37,24 @@ class Hotel(models.Model):
         return f"{self.name} ({self.city})"
 
 
+class HotelImage(models.Model):
+    hotel = models.ForeignKey(
+        Hotel,
+        on_delete=models.CASCADE,
+        related_name="images",
+    )  # სასტუმრო, რომელსაც ეკუთვნის სურათი
+    image = models.ImageField(upload_to="hotels/")  # ატვირთული სურათი (MEDIA_ROOT/hotels/)
+    caption = models.CharField(max_length=255, blank=True)  # სურათის მოკლე აღწერა
+    is_main = models.BooleanField(default=False)  # მთავარი სურათის მონიშვნა
+    created_at = models.DateTimeField(auto_now_add=True)  # ატვირთვის დრო
+
+    class Meta:
+        ordering = ["-is_main", "id"]
+
+    def __str__(self) -> str:
+        return f"{self.hotel.name} - Image #{self.pk}"
+
+
 class Room(models.Model):
     class RoomType(models.TextChoices):
         SINGLE = "single", "Single"
@@ -93,6 +111,24 @@ class Room(models.Model):
     def average_rating(self) -> float | None:
         avg = self.reviews.aggregate(avg_rating=Avg("rating"))["avg_rating"]  # საშუალო შეფასების გამოთვლა ბაზაში
         return round(float(avg), 1) if avg is not None else None
+
+
+class RoomImage(models.Model):
+    room = models.ForeignKey(
+        Room,
+        on_delete=models.CASCADE,
+        related_name="images",
+    )  # ოთახი, რომელსაც ეკუთვნის სურათი
+    image = models.ImageField(upload_to="rooms/")  # ატვირთული ფოტო (MEDIA_ROOT/rooms/)
+    caption = models.CharField(max_length=255, blank=True)  # ფოტოს მოკლე აღწერა
+    is_main = models.BooleanField(default=False)  # მთავარი ფოტოს მონიშვნა
+    created_at = models.DateTimeField(auto_now_add=True)  # ატვირთვის დრო
+
+    class Meta:
+        ordering = ["-is_main", "id"]
+
+    def __str__(self) -> str:
+        return f"{self.room} - Image #{self.pk}"
 
 
 class Booking(models.Model):

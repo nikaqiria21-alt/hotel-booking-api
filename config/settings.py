@@ -31,7 +31,8 @@ GOOGLE_MAPS_API_KEY = os.environ.get("GOOGLE_MAPS_API_KEY", "")
 ASGI_APPLICATION = "config.asgi.application"  # შეცვალე `config`-ით, თუ შენი პროექტის ფოლდერს სხვა სახელი ჰქვია
 
 REDIS_URL = os.getenv("REDIS_URL")
-
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
 if REDIS_URL:
     CHANNEL_LAYERS = {
         "default": {
