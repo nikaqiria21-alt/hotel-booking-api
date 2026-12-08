@@ -2,6 +2,7 @@ from django.contrib.auth import authenticate, get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
+
 from .models import Booking, ChatMessage, Hotel, Review, Room
 
 User = get_user_model()
@@ -21,6 +22,69 @@ class RegisterSerializer(serializers.ModelSerializer):
             email=validated_data.get("email", ""),
             password=validated_data["password"],
         )
+
+
+class EmailOrUsernameLoginSerializer(serializers.Serializer):
+    """
+    Login endpoint-ის სხემაში აჩვენებს `username`, `email` და `password` ველებს.
+    მომხმარებელს შეუძლია შევიდეს როგორც `email`-ით, ისე `username`-ით.
+    """
+
+    username = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        write_only=True,
+        default="",
+    )
+    email = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        write_only=True,
+        default="",
+    )
+    password = serializers.CharField(
+        required=True,
+        write_only=True,
+        style={"input_type": "password"},
+    )
+
+    def validate(self, attrs):
+        username_input = (attrs.get("username") or "").strip()
+        email_input = (attrs.get("email") or "").strip()
+        password = attrs.get("password")
+
+        # უპირატესობას ვაძლევთ `email`-ს თუ შევსებულია, წინააღმდეგ შემთხვევაში ვიღებთ `username`-ს
+        identifier = email_input or username_input
+
+        if not identifier or not password:
+            raise serializers.ValidationError(
+                {"detail": "Username or email and password are required."}
+            )
+
+        resolved_username = identifier
+
+        # ვეძებთ მომხმარებელს email-ით (case-insensitive)
+        user_by_email = User.objects.filter(email__iexact=identifier).first()
+        if user_by_email:
+            resolved_username = user_by_email.get_username()
+        elif "@" in identifier:
+            raise serializers.ValidationError({"detail": "Invalid credentials."})
+
+        request = self.context.get("request")
+        user = authenticate(request=request, username=resolved_username, password=password)
+
+        if not user:
+            raise serializers.ValidationError({"detail": "Invalid credentials."})
+
+        if not user.is_active:
+            raise serializers.ValidationError({"detail": "User account is disabled."})
+
+        refresh = RefreshToken.for_user(user)
+
+        return {
+            "refresh": str(refresh),
+            "access": str(refresh.access_token),
+        }
 
 
 class HotelSerializer(serializers.ModelSerializer):
@@ -47,10 +111,15 @@ class HotelSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         target_lang = (request.query_params.get("lang") or "").strip().lower() if request else ""
 
-        # ვთარგმნით მხოლოდ მაშინ, როცა GET მოთხოვნაში გადაცემულია ?lang=... (მაგ. ?lang=ka ან ?lang=en)
         if target_lang and data.get("description"):
-            translator = HotelTranslator(target_lang=target_lang)
-            data["description"] = translator.translate(data["description"], target_lang=target_lang)
+            try:
+                from .translator import HotelTranslator
+
+                translator = HotelTranslator(target_lang=target_lang)
+                data["description"] = translator.translate(data["description"], target_lang=target_lang)
+            except Exception:
+                # გარე თარჯიმნის პრობლემისას ორიგინალი აღწერა უცვლელად დარჩეს
+                pass
 
         return data
 
@@ -85,7 +154,6 @@ class RoomSerializer(serializers.ModelSerializer):
 
 
 class BookingSerializer(serializers.ModelSerializer):
-    # user ავტომატურად ივსება perform_create-ში; nights და total_price მოდელის property-ებია
     user = serializers.StringRelatedField(read_only=True)
     nights = serializers.ReadOnlyField()
     total_price = serializers.ReadOnlyField()
@@ -108,19 +176,23 @@ class BookingSerializer(serializers.ModelSerializer):
         read_only_fields = ["status", "paid_at", "created_at"]
 
     def validate(self, attrs):
-        # ვქმნით დროებით (ან არსებულ) instance-ს და ვუშვებთ Booking.clean()-ს,
-        # რომ თარიღების გადაფარვა და guests ლიმიტი API-დანაც 400 შეცდომად დაბრუნდეს
         instance = self.instance or Booking()
         for attr, value in attrs.items():
             setattr(instance, attr, value)
 
-        if self.context.get("request") and not instance.user_id and self.context["request"].user.is_authenticated:
+        if (
+            self.context.get("request")
+            and not instance.user_id
+            and self.context["request"].user.is_authenticated
+        ):
             instance.user = self.context["request"].user
 
         try:
             instance.clean()
         except DjangoValidationError as exc:
-            raise serializers.ValidationError(exc.message_dict if hasattr(exc, "message_dict") else exc.messages)
+            raise serializers.ValidationError(
+                exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+            )
 
         return attrs
 
@@ -152,68 +224,5 @@ class ChatMessageSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["sender", "created_at"]
         extra_kwargs = {
-            # ჩვეულებრივ მომხმარებელს არ სჭირდება 'user'-ის გაგზავნა (ავტომატურად request.user ხდება),
-            # ხოლო ადმინისთვის perform_create-ში ვამოწმებთ, რომ გადაცემული იყოს
             "user": {"required": False, "allow_null": True},
-        }
-class EmailOrUsernameLoginSerializer(serializers.Serializer):
-    """
-    Swagger-ში / JSON body-ში აჩვენებს `username`, `email` და `password` ველებს.
-    მომხმარებელს შეუძლია შევიდეს როგორც `email`-ით, ისე `username`-ით.
-    """
-
-    username = serializers.CharField(
-        required=False,
-        allow_blank=True,
-        write_only=True,
-        default="",
-    )
-    email = serializers.EmailField(
-        required=False,
-        allow_blank=True,
-        write_only=True,
-        default="",
-    )
-    password = serializers.CharField(
-        required=True,
-        write_only=True,
-        style={"input_type": "password"},
-    )
-
-    def validate(self, attrs):
-        username_input = (attrs.get("username") or "").strip()
-        email_input = (attrs.get("email") or "").strip()
-        password = attrs.get("password")
-
-        # ვიღებთ მნიშვნელობას `email` ან `username` ველიდან
-        identifier = email_input or username_input
-
-        if not identifier or not password:
-            raise serializers.ValidationError(
-                {"detail": "Username or email and password are required."}
-            )
-
-        resolved_username = identifier
-
-        # ვეძებთ მომხმარებელს email-ით (case-insensitive)
-        user_by_email = User.objects.filter(email__iexact=identifier).first()
-        if user_by_email:
-            resolved_username = user_by_email.get_username()
-        elif "@" in identifier:
-            raise serializers.ValidationError({"detail": "Invalid credentials."})
-
-        request = self.context.get("request")
-        user = authenticate(request=request, username=resolved_username, password=password)
-
-        if not user:
-            raise serializers.ValidationError({"detail": "Invalid credentials."})
-
-        if not user.is_active:
-            raise serializers.ValidationError({"detail": "User account is disabled."})
-
-        refresh = RefreshToken.for_user(user)
-
-        return {
-            "refresh": str(refresh),
-            "access": str(refresh.access_token),
         }

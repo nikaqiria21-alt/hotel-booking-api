@@ -1,19 +1,21 @@
-from datetime import date  # თარიღების პარსინგისთვის (check_in / check_out query პარამეტრები)
-from django.core.exceptions import ValidationError as DjangoValidationError  # მოდელის clean()/save() ვალიდაციის შეცდომები
-from django.shortcuts import get_object_or_404  # ობიექტის პოვნა ან 404 დაბრუნება
-from drf_spectacular.utils import OpenApiParameter, extend_schema  # OpenAPI / Swagger დოკუმენტაციის ანოტაციები
-from rest_framework import generics, permissions, serializers, status, viewsets  # DRF views, permissions, serializers, HTTP სტატუსები და viewset-ები
-from rest_framework.decorators import action  # ViewSet-ში დამატებითი endpoint-ების (/pay/, /cancel/) დეკორატორი
-from rest_framework.response import Response  # DRF JSON პასუხის კლასი
-from .chat_events import broadcast_chat_message  # WebSocket ჯგუფში (chat_user_<id>) რეალურ დროში მესიჯის გაგზავნის helper
-from .filters import RoomFilter  # ოთახების custom ფილტრი
-from .models import Booking, ChatMessage, Hotel, Review, Room  # bookings აპლიკაციის მოდელები
-from .permissions import IsAdminOrReadOnly, IsOwnerOrAdmin  # წვდომის უფლებების კლასები
+from datetime import date
+
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.shortcuts import get_object_or_404
+from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework import generics, permissions, serializers, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.response import Response
 from rest_framework.views import APIView
-from .serializers import EmailOrUsernameLoginSerializer
+
+from .chat_events import broadcast_chat_message
+from .filters import RoomFilter
+from .models import Booking, ChatMessage, Hotel, Review, Room
+from .permissions import IsAdminOrReadOnly, IsOwnerOrAdmin
 from .serializers import (
     BookingSerializer,
     ChatMessageSerializer,
+    EmailOrUsernameLoginSerializer,
     HotelSerializer,
     RegisterSerializer,
     ReviewSerializer,
@@ -23,19 +25,28 @@ from .serializers import (
 
 @extend_schema(tags=["Auth"])
 class RegisterView(generics.CreateAPIView):
-    # ახალი მომხმარებლის რეგისტრაციის endpoint
     serializer_class = RegisterSerializer
-    permission_classes = [permissions.AllowAny]  # რეგისტრაცია ღიაა ყველასთვის
+    permission_classes = [permissions.AllowAny]
+
+
+@extend_schema(tags=["Auth"], request=EmailOrUsernameLoginSerializer)
+class LoginView(APIView):
+    permission_classes = [permissions.AllowAny]
+    serializer_class = EmailOrUsernameLoginSerializer
+
+    def post(self, request):
+        serializer = self.serializer_class(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        return Response(serializer.validated_data, status=status.HTTP_200_OK)
 
 
 @extend_schema(tags=["Hotels"])
 class HotelViewSet(viewsets.ModelViewSet):
-    # სასტუმროების სრული CRUD (GET, POST, PUT, PATCH, DELETE)
     queryset = Hotel.objects.all()
     serializer_class = HotelSerializer
-    permission_classes = [IsAdminOrReadOnly]  # კითხულობს ყველა, ცვლის/ქმნის/შლის მხოლოდ admin/staff
-    filterset_fields = ["city", "has_breakfast", "has_pool", "has_parking", "has_wifi"]  # ზუსტი ფილტრები
-    search_fields = ["name", "city", "address", "description"]  # ტექსტური ძებნა მისამართის ჩათვლით
+    permission_classes = [IsAdminOrReadOnly]
+    filterset_fields = ["city", "has_breakfast", "has_pool", "has_parking", "has_wifi"]
+    search_fields = ["name", "city", "address", "description"]
 
     @extend_schema(
         parameters=[
@@ -64,7 +75,6 @@ class HotelViewSet(viewsets.ModelViewSet):
 
 @extend_schema(tags=["Rooms"])
 class RoomViewSet(viewsets.ModelViewSet):
-    # ნომრების CRUD + ფილტრაცია, ძებნა, სორტირება და თავისუფალი თარიღების შემოწმება
     serializer_class = RoomSerializer
     permission_classes = [IsAdminOrReadOnly]
     filterset_class = RoomFilter
@@ -78,18 +88,14 @@ class RoomViewSet(viewsets.ModelViewSet):
         ]
     )
     def list(self, request, *args, **kwargs):
-        # Swagger-ში check_in და check_out query პარამეტრების აღწერისთვის
         return super().list(request, *args, **kwargs)
 
     def get_queryset(self):
-        # ვაოპტიმალებთ SQL მოთხოვნებს select_related და prefetch_related-ით
         qs = Room.objects.select_related("hotel").prefetch_related("reviews")
 
-        # არა-ადმინ მომხმარებელს მხოლოდ აქტიური ნომრები უჩანს
         if not (self.request.user.is_authenticated and self.request.user.is_staff):
             qs = qs.filter(is_active=True)
 
-        # თუ მითითებულია check_in და check_out, გამოვრიცხავთ მაგ პერიოდში დაკავებულ ნომრებს
         check_in_str = self.request.query_params.get("check_in")
         check_out_str = self.request.query_params.get("check_out")
         if check_in_str and check_out_str:
@@ -108,7 +114,6 @@ class RoomViewSet(viewsets.ModelViewSet):
                     ).values_list("room_id", flat=True)
                     qs = qs.exclude(id__in=busy_room_ids)
             except ValueError:
-                # არასწორი თარიღის ფორმატისას თარიღის ფილტრს უგულებელვყოფთ
                 pass
 
         return qs
@@ -116,12 +121,10 @@ class RoomViewSet(viewsets.ModelViewSet):
 
 @extend_schema(tags=["Bookings"])
 class BookingViewSet(viewsets.ModelViewSet):
-    # ჯავშნების მართვა: ავტორიზებული მომხმარებელი ხედავს მხოლოდ თავის ჯავშნებს, ადმინი — ყველას
     serializer_class = BookingSerializer
     permission_classes = [permissions.IsAuthenticated, IsOwnerOrAdmin]
 
     def get_queryset(self):
-        # Swagger schema გენერირებისას ან არაავტორიზებული მოთხოვნისას ცარიელ queryset-ს ვაბრუნებთ
         if getattr(self, "swagger_fake_view", False) or not self.request.user.is_authenticated:
             return Booking.objects.none()
         qs = Booking.objects.select_related("room", "room__hotel", "user")
@@ -130,12 +133,10 @@ class BookingViewSet(viewsets.ModelViewSet):
         return qs.filter(user=self.request.user)
 
     def perform_create(self, serializer):
-        # ჯავშნის ავტორად ყოველთვის იწერება მიმდინარე ავტორიზებული მომხმარებელი
         serializer.save(user=self.request.user)
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
-        # ჯავშნის გაუქმება (/api/bookings/<id>/cancel/)
         booking = self.get_object()
         try:
             booking.cancel()
@@ -145,7 +146,6 @@ class BookingViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"])
     def pay(self, request, pk=None):
-        # ჯავშნის გადახდულად მონიშვნა (/api/bookings/<id>/pay/)
         booking = self.get_object()
         try:
             booking.mark_paid()
@@ -162,7 +162,6 @@ class BookingViewSet(viewsets.ModelViewSet):
 
 @extend_schema(tags=["Reviews"])
 class RoomReviewListCreateView(generics.ListCreateAPIView):
-    # კონკრეტული ნომრის შეფასებების სია და დამატება/განახლება (/api/rooms/<room_id>/reviews/)
     serializer_class = ReviewSerializer
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
 
@@ -174,7 +173,6 @@ class RoomReviewListCreateView(generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         room = get_object_or_404(Room, pk=self.kwargs["room_id"])
-        # თუ მომხმარებელს ამ ნომერზე უკვე აქვს შეფასება, ვაახლებთ, სხვა შემთხვევაში ვქმნით ახალს
         existing = Review.objects.filter(user=self.request.user, room=room).first()
         if existing:
             existing.rating = serializer.validated_data["rating"]
@@ -187,19 +185,12 @@ class RoomReviewListCreateView(generics.ListCreateAPIView):
 
 @extend_schema(tags=["Chat"])
 class ChatMessageViewSet(viewsets.ModelViewSet):
-    # ჩათის შეტყობინებების REST API ViewSet.
-    # ჩვეულებრივი მომხმარებელი ხედავს მხოლოდ საკუთარ დიალოგს (user=request.user) და შეუძლია შექმნას (POST).
-    # მესიჯების განახლება (PUT/PATCH) და წაშლა (DELETE) შეუძლია მხოლოდ ადმინს (is_staff).
-    # ადმინი ხედავს ყველა დიალოგს ან ფილტრავს ?user_id=<id>-ით.
-
     serializer_class = ChatMessageSerializer
     http_method_names = ["get", "post", "put", "patch", "delete", "head", "options"]
 
     def get_permissions(self):
-        # შეტყობინების განახლება და წაშლა ნებადართულია მხოლოდ staff/admin-ისთვის
         if self.action in ("update", "partial_update", "destroy"):
             return [permissions.IsAuthenticated(), permissions.IsAdminUser()]
-        # წაკითხვა და ახალი შეტყობინების შექმნა — ნებისმიერ ავტორიზებულ იუზერს (queryset მაინც ზღუდავს საკუთარზე)
         return [permissions.IsAuthenticated()]
 
     def get_queryset(self):
@@ -210,20 +201,16 @@ class ChatMessageViewSet(viewsets.ModelViewSet):
         qs = ChatMessage.objects.select_related("user", "sender").order_by("created_at", "id")
 
         if user.is_staff:
-            # ადმინს შეუძლია გაფილტროს კონკრეტული მომხმარებლის დიალოგი: GET /api/chat/?user_id=5
             target_user_id = self.request.query_params.get("user_id")
             if target_user_id:
                 qs = qs.filter(user_id=target_user_id)
             return qs
 
-        # ჩვეულებრივი მომხმარებელი ხედავს მხოლოდ საკუთარ ჩათს (სხვის მესიჯებს ვერ ხედავს)
         return qs.filter(user=user)
 
     def perform_create(self, serializer):
         request_user = self.request.user
 
-        # ადმინმა უნდა მიუთითოს 'user' (ვისთანაც მიდის დიალოგი), ხოლო ჩვეულებრივ იუზერზე
-        # დიალოგის მფლობელად ავტომატურად თავად request_user იწერება.
         if request_user.is_staff:
             target_user = serializer.validated_data.get("user")
             if target_user is None:
@@ -234,17 +221,6 @@ class ChatMessageViewSet(viewsets.ModelViewSet):
         else:
             message = serializer.save(sender=request_user, user=request_user)
 
-        # ბაზაში შენახვისთანავე ვაგზავნით real-time event-ს WebSocket ჯგუფში (chat_user_<user_id>),
-        # რომ მომხმარებელმა GET /api/chat/-ის გარეშე მიიღოს შეტყობინება.
         broadcast_chat_message(
             ChatMessage.objects.select_related("sender").get(pk=message.pk)
         )
-@extend_schema(tags=["auth"], request=EmailOrUsernameLoginSerializer)
-class LoginView(APIView):
-    permission_classes = [permissions.AllowAny]
-    serializer_class = EmailOrUsernameLoginSerializer
-
-    def post(self, request):
-        serializer = self.serializer_class(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
-        return Response(serializer.validated_data, status=status.HTTP_200_OK)
