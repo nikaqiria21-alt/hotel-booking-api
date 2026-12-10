@@ -101,6 +101,16 @@ class EmailOrUsernameLoginSerializer(serializers.Serializer):
         }
 
 
+class GoogleLoginSerializer(serializers.Serializer):
+    """Google Sign-In-დან მიღებული ID token-ით ავტორიზაცია."""
+
+    id_token = serializers.CharField(
+        required=True,
+        write_only=True,
+        help_text="Google ID token (credential) received on the client",
+    )
+
+
 class HotelImageSerializer(serializers.ModelSerializer):
     image_url = serializers.SerializerMethodField()
 

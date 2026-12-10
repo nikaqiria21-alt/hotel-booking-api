@@ -1,13 +1,19 @@
 from datetime import date
 
+from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.shortcuts import get_object_or_404
+from django.utils.text import slugify
 from drf_spectacular.utils import OpenApiParameter, extend_schema
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token as google_id_token
 from rest_framework import generics, permissions, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from .chat_events import broadcast_chat_message
 from .filters import RoomFilter
@@ -17,6 +23,7 @@ from .serializers import (
     BookingSerializer,
     ChatMessageSerializer,
     EmailOrUsernameLoginSerializer,
+    GoogleLoginSerializer,
     HotelImageSerializer,
     HotelSerializer,
     RegisterSerializer,
@@ -24,6 +31,8 @@ from .serializers import (
     RoomImageSerializer,
     RoomSerializer,
 )
+
+User = get_user_model()
 
 
 @extend_schema(tags=["Auth"])
@@ -41,6 +50,77 @@ class LoginView(APIView):
         serializer = self.serializer_class(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
         return Response(serializer.validated_data, status=status.HTTP_200_OK)
+
+
+@extend_schema(tags=["Auth"], request=GoogleLoginSerializer)
+class GoogleLoginView(APIView):
+    permission_classes = [permissions.AllowAny]
+    serializer_class = GoogleLoginSerializer
+
+    def post(self, request):
+        serializer = self.serializer_class(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        raw_token = serializer.validated_data["id_token"]
+
+        client_id = getattr(settings, "GOOGLE_CLIENT_ID", "").strip()
+        if not client_id:
+            return Response(
+                {"detail": "GOOGLE_CLIENT_ID is not configured on the server."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        try:
+            idinfo = google_id_token.verify_oauth2_token(
+                raw_token,
+                google_requests.Request(),
+                client_id,
+            )
+        except Exception:
+            return Response(
+                {"detail": "Invalid or expired Google token."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        email = (idinfo.get("email") or "").strip().lower()
+        email_verified = bool(idinfo.get("email_verified", False))
+
+        if not email or not email_verified:
+            return Response(
+                {"detail": "Google account email is not verified."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        user = User.objects.filter(email__iexact=email).first()
+        if not user:
+            base_username = slugify(email.split("@")[0]) or "google_user"
+            username = base_username
+            counter = 1
+            while User.objects.filter(**{User.USERNAME_FIELD: username}).exists():
+                username = f"{base_username}_{counter}"
+                counter += 1
+
+            create_kwargs = {
+                User.USERNAME_FIELD: username,
+                "email": email,
+            }
+            user = User.objects.create_user(**create_kwargs)
+            user.set_unusable_password()
+            user.save()
+
+        if not user.is_active:
+            return Response(
+                {"detail": "User account is disabled."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        refresh = RefreshToken.for_user(user)
+        return Response(
+            {
+                "refresh": str(refresh),
+                "access": str(refresh.access_token),
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 @extend_schema(tags=["Hotels"])

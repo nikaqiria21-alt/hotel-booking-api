@@ -8,15 +8,14 @@ from .models import Hotel, Room  # bookings აპლიკაციის მ�
 
 
 class HotelScraperError(Exception):
-    """სკრაბინგის პროცესში წარმოქმნილი შეცდომების კლასი."""
+    #სკრაბინგის პროცესში წარმოქმნილი შეცდომების კლასი
 
 
 class HotelScraper:
-    """
-    უნივერსალური HTML სკრაბერი სასტუმროებისა და ნომრების ბაზაში ჩასატვირთად.
-    CSS სელექტორები (hotel_selector, name_selector, price_selector და ა.შ.)
-    შეგიძლია მოარგო კონკრეტული საიტის HTML სტრუქტურას.
-    """
+    # უნივერსალური HTML სკრაბერი სასტუმროებისა და ნომრების ბაზაში ჩასატვირთად.
+    #CSS სელექტორები (hotel_selector, name_selector, price_selector და ა.შ.)
+    #შეგიძლია მოარგო კონკრეტული საიტის HTML სტრუქტურას.
+
 
     DEFAULT_HEADERS = {
         "User-Agent": (
@@ -35,7 +34,7 @@ class HotelScraper:
             self.session.headers.update(headers)
 
     def fetch_html(self, url: str) -> str:
-        """ტვირთავს გვერდის HTML კოდს URL-იდან."""
+        #ტვირთავს გვერდის HTML კოდს URL-იდან
         try:
             response = self.session.get(url, timeout=self.timeout)
             response.raise_for_status()
@@ -46,7 +45,7 @@ class HotelScraper:
 
     @staticmethod
     def _parse_price(raw_text: str | None) -> Decimal:
-        """ამოიღებს რიცხვით ფასს ტექსტიდან (მაგალითად, '$120.50 / night' -> Decimal('120.50'))."""
+    #ამოიღებს რიცხვით ფასს ტექსტიდან (მაგალითად, '$120.50 / night' -> Decimal('120.50'))
         if not raw_text:
             return Decimal("50.00")
         cleaned = "".join(ch for ch in raw_text if ch.isdigit() or ch in {".", ","}).replace(",", "")
@@ -71,9 +70,9 @@ class HotelScraper:
         price_selector: str = ".room-price",
         room_number_prefix: str = "SCR",
     ) -> list[dict]:
-        """
-        აპარსავს HTML-ს და აბრუნებს სასტუმროებისა და საბაზისო ნომრის მონაცემების სიას.
-        """
+        
+        #აპარსავს HTML-ს და აბრუნებს სასტუმროებისა და საბაზისო ნომრის მონაცემების სიას.
+        
         soup = BeautifulSoup(html, "html.parser")
         cards = soup.select(hotel_selector)
         results: list[dict] = []
@@ -185,7 +184,7 @@ class HotelScraper:
         price_selector: str = ".room-price",
         create_default_room: bool = True,
     ) -> dict[str, int]:
-        """სრული ციკლი: HTML-ის წამოღება -> პარსინგი -> ბაზაში შენახვა."""
+        #სრული ციკლი: HTML-ის წამოღება -> პარსინგი -> ბაზაში შენახვა
         html = self.fetch_html(url)
         items = self.parse_hotels_from_html(
             html=html,
