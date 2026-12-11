@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.contrib.auth import authenticate, get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from drf_spectacular.types import OpenApiTypes
@@ -211,6 +213,50 @@ class RoomSerializer(serializers.ModelSerializer):
             "average_rating",
             "images",
         ]
+
+
+class AvailableRoomSerializer(serializers.ModelSerializer):
+    """არჩეულ თარიღებში თავისუფალი ოთახის სრული ინფორმაცია, ფასები და სასტუმროს/ოთახის ფოტოები."""
+
+    hotel = HotelSerializer(read_only=True)
+    images = RoomImageSerializer(many=True, read_only=True)
+    services = serializers.ReadOnlyField()
+    average_rating = serializers.ReadOnlyField()
+    nights = serializers.SerializerMethodField()
+    total_price = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Room
+        fields = [
+            "id",
+            "number",
+            "room_type",
+            "price_per_night",
+            "nights",
+            "total_price",
+            "capacity",
+            "description",
+            "is_active",
+            "breakfast_included",
+            "pool_access",
+            "parking_available",
+            "wifi_available",
+            "services",
+            "average_rating",
+            "images",
+            "hotel",
+        ]
+
+    def get_nights(self, obj: Room) -> int:
+        check_in = self.context.get("check_in")
+        check_out = self.context.get("check_out")
+        if check_in and check_out and check_out > check_in:
+            return (check_out - check_in).days
+        return 0
+
+    def get_total_price(self, obj: Room) -> Decimal:
+        nights = self.get_nights(obj)
+        return Decimal(nights) * obj.price_per_night
 
 
 class BookingSerializer(serializers.ModelSerializer):

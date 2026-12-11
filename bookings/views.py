@@ -20,6 +20,7 @@ from .filters import RoomFilter
 from .models import Booking, ChatMessage, Hotel, HotelImage, Review, Room, RoomImage
 from .permissions import IsAdminOrReadOnly, IsOwnerOrAdmin
 from .serializers import (
+    AvailableRoomSerializer,
     BookingSerializer,
     ChatMessageSerializer,
     EmailOrUsernameLoginSerializer,
@@ -207,7 +208,7 @@ class RoomViewSet(viewsets.ModelViewSet):
         return super().list(request, *args, **kwargs)
 
     def get_queryset(self):
-        qs = Room.objects.select_related("hotel").prefetch_related("reviews", "images")
+        qs = Room.objects.select_related("hotel").prefetch_related("reviews", "images", "hotel__images")
 
         if not (self.request.user.is_authenticated and self.request.user.is_staff):
             qs = qs.filter(is_active=True)
@@ -233,6 +234,107 @@ class RoomViewSet(viewsets.ModelViewSet):
                 pass
 
         return qs
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "check_in",
+                date,
+                required=True,
+                description="Check-in date (YYYY-MM-DD), e.g. 2026-12-12",
+            ),
+            OpenApiParameter(
+                "check_out",
+                date,
+                required=True,
+                description="Check-out date (YYYY-MM-DD), e.g. 2026-12-20",
+            ),
+            OpenApiParameter(
+                "city",
+                str,
+                required=False,
+                description="Optional hotel city filter",
+            ),
+            OpenApiParameter(
+                "guests",
+                int,
+                required=False,
+                description="Optional minimum room capacity",
+            ),
+        ],
+        responses={200: AvailableRoomSerializer(many=True)},
+    )
+    @action(detail=False, methods=["get"], url_path="available")
+    def available(self, request):
+        check_in_str = request.query_params.get("check_in")
+        check_out_str = request.query_params.get("check_out")
+
+        if not check_in_str or not check_out_str:
+            return Response(
+                {"detail": "Both 'check_in' and 'check_out' query parameters are required (YYYY-MM-DD)."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            check_in = date.fromisoformat(check_in_str)
+            check_out = date.fromisoformat(check_out_str)
+        except ValueError:
+            return Response(
+                {"detail": "Invalid date format. Use YYYY-MM-DD."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if check_out <= check_in:
+            return Response(
+                {"detail": "'check_out' must be after 'check_in'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        busy_room_ids = Booking.objects.filter(
+            status__in=[
+                Booking.Status.PENDING,
+                Booking.Status.CONFIRMED,
+                Booking.Status.PAID,
+            ],
+            check_in__lt=check_out,
+            check_out__gt=check_in,
+        ).values_list("room_id", flat=True)
+
+        queryset = (
+            Room.objects.select_related("hotel")
+            .prefetch_related("reviews", "images", "hotel__images")
+            .filter(is_active=True)
+            .exclude(id__in=busy_room_ids)
+        )
+
+        city = (request.query_params.get("city") or "").strip()
+        if city:
+            queryset = queryset.filter(hotel__city__icontains=city)
+
+        guests_str = request.query_params.get("guests")
+        if guests_str:
+            try:
+                guests = int(guests_str)
+                queryset = queryset.filter(capacity__gte=guests)
+            except ValueError:
+                return Response(
+                    {"detail": "'guests' must be a valid integer."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        page = self.paginate_queryset(queryset)
+        serializer_context = {
+            "request": request,
+            "check_in": check_in,
+            "check_out": check_out,
+        }
+
+        if page is not None:
+            serializer = AvailableRoomSerializer(page, many=True, context=serializer_context)
+            return self.get_paginated_response(serializer.data)
+
+        serializer = AvailableRoomSerializer(queryset, many=True, context=serializer_context)
+        return Response(serializer.data, status=status.HTTP_200_OK)
 
     @extend_schema(
         request=RoomImageSerializer,
