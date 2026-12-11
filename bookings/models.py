@@ -83,7 +83,11 @@ class Room(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"{self.hotel.name} - Room {self.number}"
+        guest_label = "guest" if self.capacity == 1 else "guests"
+        return (
+            f"{self.hotel.name} - Room {self.number} "
+            f"({self.get_room_type_display()}, {self.capacity} {guest_label})"
+        )
 
     @property
     def services(self) -> dict[str, bool]:
