@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from bookings.models import Booking, Hotel, Review, Room
+from bookings.models import Booking, Hotel, Review, Room, RoomAvailability
 
 User = get_user_model()
 
@@ -82,6 +82,20 @@ class BookingsAPITestCase(APITestCase):
             price_per_night=Decimal("250.00"),
             capacity=4,
             description="Spacious room with pool access",
+        )
+
+        # ადმინის მიერ გახსნილი თავისუფალი პერიოდები ტესტირებისთვის
+        window_start = date.today() + timedelta(days=1)
+        window_end = date.today() + timedelta(days=60)
+        RoomAvailability.objects.create(
+            room=self.room_1,
+            available_from=window_start,
+            available_to=window_end,
+        )
+        RoomAvailability.objects.create(
+            room=self.room_2,
+            available_from=window_start,
+            available_to=window_end,
         )
 
     def _login_and_set_token(self, username: str, password: str) -> dict:
@@ -218,6 +232,19 @@ class BookingsAPITestCase(APITestCase):
     def test_booking_create_pay_and_cancel_workflow(self):
         """ჯავშნის შექმნა, გადახდა (/pay/) და გაუქმება (/cancel/)."""
         self._login_and_set_token(self.guest.username, self.password)
+
+        # ღია შუალედის გარეთ დაჯავშნა უნდა დაიბლოკოს (400 Bad Request)
+        out_of_window_res = self.client.post(
+            self.bookings_url,
+            {
+                "room": self.room_1.id,
+                "check_in": (date.today() + timedelta(days=90)).isoformat(),
+                "check_out": (date.today() + timedelta(days=92)).isoformat(),
+                "guests": 2,
+            },
+            format="json",
+        )
+        self.assertEqual(out_of_window_res.status_code, status.HTTP_400_BAD_REQUEST)
 
         d1 = date.today() + timedelta(days=30)
         d2 = date.today() + timedelta(days=32)
