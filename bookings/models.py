@@ -97,6 +97,14 @@ class Room(models.Model):
     def is_available_for_dates(self, check_in, check_out) -> bool:
         if not self.is_active:
             return False
+
+        has_open_window = self.availabilities.filter(
+            available_from__lte=check_in,
+            available_to__gte=check_out,
+        ).exists()
+        if not has_open_window:
+            return False
+
         overlapping = self.bookings.filter(
             status__in=[Booking.Status.PENDING, Booking.Status.CONFIRMED, Booking.Status.PAID],
             check_in__lt=check_out,
@@ -126,6 +134,42 @@ class RoomImage(models.Model):
 
     def __str__(self) -> str:
         return f"{self.room} - Image #{self.pk}"
+
+
+class RoomAvailability(models.Model):
+    room = models.ForeignKey(
+        Room,
+        on_delete=models.CASCADE,
+        related_name="availabilities",
+    )
+    available_from = models.DateField()
+    available_to = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["available_from", "available_to"]
+        verbose_name = "Room availability"
+        verbose_name_plural = "Room availabilities"
+
+    def clean(self) -> None:
+        if self.available_to <= self.available_from:
+            raise ValidationError("available_to date must be after available_from date.")
+
+        if self.room_id:
+            overlapping = RoomAvailability.objects.filter(
+                room=self.room,
+                available_from__lt=self.available_to,
+                available_to__gt=self.available_from,
+            ).exclude(pk=self.pk)
+            if overlapping.exists():
+                raise ValidationError("This room already has an overlapping availability window.")
+
+    def save(self, *args, **kwargs) -> None:
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        return f"{self.room}: {self.available_from} -> {self.available_to}"
 
 
 class Booking(models.Model):
@@ -168,6 +212,14 @@ class Booking(models.Model):
             )
 
         if self.status != self.Status.CANCELLED:
+            has_open_window = RoomAvailability.objects.filter(
+                room=self.room,
+                available_from__lte=self.check_in,
+                available_to__gte=self.check_out,
+            ).exists()
+            if not has_open_window:
+                raise ValidationError("This room is not open for booking on the selected dates.")
+
             overlapping = Booking.objects.filter(
                 room=self.room,
                 status__in=[self.Status.PENDING, self.Status.CONFIRMED, self.Status.PAID],

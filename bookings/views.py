@@ -17,7 +17,16 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from .chat_events import broadcast_chat_message
 from .filters import RoomFilter
-from .models import Booking, ChatMessage, Hotel, HotelImage, Review, Room, RoomImage
+from .models import (
+    Booking,
+    ChatMessage,
+    Hotel,
+    HotelImage,
+    Review,
+    Room,
+    RoomAvailability,
+    RoomImage,
+)
 from .permissions import IsAdminOrReadOnly, IsOwnerOrAdmin
 from .serializers import (
     AvailableRoomSerializer,
@@ -168,7 +177,6 @@ class HotelViewSet(viewsets.ModelViewSet):
         url_path="images",
     )
     def upload_image(self, request, pk=None):
-        # სასტუმროს სურათის ატვირთვა მხოლოდ ადმინისტრატორისთვის: POST /api/hotels/<id>/images/
         hotel = self.get_object()
         serializer = HotelImageSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
@@ -182,7 +190,6 @@ class HotelViewSet(viewsets.ModelViewSet):
         url_path=r"images/(?P<image_id>\d+)",
     )
     def delete_image(self, request, pk=None, image_id=None):
-        # სასტუმროს სურათის წაშლა: DELETE /api/hotels/<id>/images/<image_id>/
         hotel = self.get_object()
         img = get_object_or_404(HotelImage, pk=image_id, hotel=hotel)
         img.image.delete(save=False)
@@ -208,7 +215,9 @@ class RoomViewSet(viewsets.ModelViewSet):
         return super().list(request, *args, **kwargs)
 
     def get_queryset(self):
-        qs = Room.objects.select_related("hotel").prefetch_related("reviews", "images", "hotel__images")
+        qs = Room.objects.select_related("hotel").prefetch_related(
+            "reviews", "images", "hotel__images", "availabilities"
+        )
 
         if not (self.request.user.is_authenticated and self.request.user.is_staff):
             qs = qs.filter(is_active=True)
@@ -220,6 +229,11 @@ class RoomViewSet(viewsets.ModelViewSet):
                 check_in = date.fromisoformat(check_in_str)
                 check_out = date.fromisoformat(check_out_str)
                 if check_out > check_in:
+                    open_room_ids = RoomAvailability.objects.filter(
+                        available_from__lte=check_in,
+                        available_to__gte=check_out,
+                    ).values_list("room_id", flat=True)
+
                     busy_room_ids = Booking.objects.filter(
                         status__in=[
                             Booking.Status.PENDING,
@@ -229,7 +243,8 @@ class RoomViewSet(viewsets.ModelViewSet):
                         check_in__lt=check_out,
                         check_out__gt=check_in,
                     ).values_list("room_id", flat=True)
-                    qs = qs.exclude(id__in=busy_room_ids)
+
+                    qs = qs.filter(id__in=open_room_ids).exclude(id__in=busy_room_ids)
             except ValueError:
                 pass
 
@@ -240,14 +255,14 @@ class RoomViewSet(viewsets.ModelViewSet):
             OpenApiParameter(
                 "check_in",
                 date,
-                required=True,
-                description="Check-in date (YYYY-MM-DD), e.g. 2026-12-12",
+                required=False,
+                description="Optional check-in date (YYYY-MM-DD), e.g. 2026-12-12",
             ),
             OpenApiParameter(
                 "check_out",
                 date,
-                required=True,
-                description="Check-out date (YYYY-MM-DD), e.g. 2026-12-20",
+                required=False,
+                description="Optional check-out date (YYYY-MM-DD), e.g. 2026-12-20",
             ),
             OpenApiParameter(
                 "city",
@@ -269,43 +284,54 @@ class RoomViewSet(viewsets.ModelViewSet):
         check_in_str = request.query_params.get("check_in")
         check_out_str = request.query_params.get("check_out")
 
-        if not check_in_str or not check_out_str:
-            return Response(
-                {"detail": "Both 'check_in' and 'check_out' query parameters are required (YYYY-MM-DD)."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        check_in = None
+        check_out = None
 
-        try:
-            check_in = date.fromisoformat(check_in_str)
-            check_out = date.fromisoformat(check_out_str)
-        except ValueError:
-            return Response(
-                {"detail": "Invalid date format. Use YYYY-MM-DD."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        if check_out <= check_in:
-            return Response(
-                {"detail": "'check_out' must be after 'check_in'."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        busy_room_ids = Booking.objects.filter(
-            status__in=[
-                Booking.Status.PENDING,
-                Booking.Status.CONFIRMED,
-                Booking.Status.PAID,
-            ],
-            check_in__lt=check_out,
-            check_out__gt=check_in,
-        ).values_list("room_id", flat=True)
+        if check_in_str or check_out_str:
+            if not check_in_str or not check_out_str:
+                return Response(
+                    {"detail": "Provide both 'check_in' and 'check_out' (YYYY-MM-DD), or neither."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            try:
+                check_in = date.fromisoformat(check_in_str)
+                check_out = date.fromisoformat(check_out_str)
+            except ValueError:
+                return Response(
+                    {"detail": "Invalid date format. Use YYYY-MM-DD."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if check_out <= check_in:
+                return Response(
+                    {"detail": "'check_out' must be after 'check_in'."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         queryset = (
             Room.objects.select_related("hotel")
-            .prefetch_related("reviews", "images", "hotel__images")
+            .prefetch_related("reviews", "images", "hotel__images", "availabilities")
             .filter(is_active=True)
-            .exclude(id__in=busy_room_ids)
         )
+
+        if check_in and check_out:
+            open_room_ids = RoomAvailability.objects.filter(
+                available_from__lte=check_in,
+                available_to__gte=check_out,
+            ).values_list("room_id", flat=True)
+
+            busy_room_ids = Booking.objects.filter(
+                status__in=[
+                    Booking.Status.PENDING,
+                    Booking.Status.CONFIRMED,
+                    Booking.Status.PAID,
+                ],
+                check_in__lt=check_out,
+                check_out__gt=check_in,
+            ).values_list("room_id", flat=True)
+
+            queryset = queryset.filter(id__in=open_room_ids).exclude(id__in=busy_room_ids)
+        else:
+            queryset = queryset.filter(availabilities__isnull=False).distinct()
 
         city = (request.query_params.get("city") or "").strip()
         if city:
@@ -348,7 +374,6 @@ class RoomViewSet(viewsets.ModelViewSet):
         url_path="images",
     )
     def upload_image(self, request, pk=None):
-        # ოთახის სურათის ატვირთვა მხოლოდ ადმინისტრატორისთვის: POST /api/rooms/<id>/images/
         room = self.get_object()
         serializer = RoomImageSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
@@ -362,7 +387,6 @@ class RoomViewSet(viewsets.ModelViewSet):
         url_path=r"images/(?P<image_id>\d+)",
     )
     def delete_image(self, request, pk=None, image_id=None):
-        # ოთახის სურათის წაშლა: DELETE /api/rooms/<id>/images/<image_id>/
         room = self.get_object()
         img = get_object_or_404(RoomImage, pk=image_id, room=room)
         img.image.delete(save=False)

@@ -14,6 +14,7 @@ from .models import (
     HotelImage,
     Review,
     Room,
+    RoomAvailability,
     RoomImage,
 )
 
@@ -27,7 +28,6 @@ class UsernameStringField(serializers.CharField):
 
 class RegisterSerializer(serializers.ModelSerializer):
     username = UsernameStringField(max_length=150)
-    # პაროლი მხოლოდ ჩაწერისთვისაა (write_only), პასუხში არ ბრუნდება
     password = serializers.CharField(write_only=True, min_length=6)
 
     class Meta:
@@ -43,11 +43,6 @@ class RegisterSerializer(serializers.ModelSerializer):
 
 
 class EmailOrUsernameLoginSerializer(serializers.Serializer):
-    """
-    Login endpoint-ის სხემაში აჩვენებს `username`, `email` და `password` ველებს (`"string"`).
-    მომხმარებელს შეუძლია შევიდეს როგორც `email`-ით, ისე `username`-ით.
-    """
-
     username = serializers.CharField(
         required=False,
         allow_blank=True,
@@ -69,7 +64,6 @@ class EmailOrUsernameLoginSerializer(serializers.Serializer):
         email_input = (attrs.get("email") or "").strip()
         password = attrs.get("password")
 
-        # უპირატესობას ვაძლევთ `email`-ს თუ შევსებულია, წინააღმდეგ შემთხვევაში ვიღებთ `username`-ს
         identifier = email_input or username_input
 
         if not identifier or not password:
@@ -79,7 +73,6 @@ class EmailOrUsernameLoginSerializer(serializers.Serializer):
 
         resolved_username = identifier
 
-        # ვეძებთ მომხმარებელს email-ით (case-insensitive)
         user_by_email = User.objects.filter(email__iexact=identifier).first()
         if user_by_email:
             resolved_username = user_by_email.get_username()
@@ -104,8 +97,6 @@ class EmailOrUsernameLoginSerializer(serializers.Serializer):
 
 
 class GoogleLoginSerializer(serializers.Serializer):
-    """Google Sign-In-დან მიღებული ID token-ით ავტორიზაცია."""
-
     id_token = serializers.CharField(
         required=True,
         write_only=True,
@@ -145,8 +136,14 @@ class RoomImageSerializer(serializers.ModelSerializer):
         return request.build_absolute_uri(url) if request else url
 
 
+class RoomAvailabilitySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RoomAvailability
+        fields = ["id", "room", "available_from", "available_to", "created_at"]
+        read_only_fields = ["id", "created_at"]
+
+
 class HotelSerializer(serializers.ModelSerializer):
-    # ავტომატურად დაგენერირებული Google Maps ბმული და სასტუმროს სურათები
     google_maps_url = serializers.ReadOnlyField()
     images = HotelImageSerializer(many=True, read_only=True)
 
@@ -178,19 +175,18 @@ class HotelSerializer(serializers.ModelSerializer):
                 translator = HotelTranslator(target_lang=target_lang)
                 data["description"] = translator.translate(data["description"], target_lang=target_lang)
             except Exception:
-                # გარე თარჯიმნის პრობლემისას ორიგინალი აღწერა უცვლელად დარჩეს
                 pass
 
         return data
 
 
 class RoomSerializer(serializers.ModelSerializer):
-    # დამატებითი გამოთვლადი ველები და ოთახის ფოტოები
     services = serializers.ReadOnlyField()
     average_rating = serializers.ReadOnlyField()
     hotel_name = serializers.CharField(source="hotel.name", read_only=True)
     hotel_city = serializers.CharField(source="hotel.city", read_only=True)
     images = RoomImageSerializer(many=True, read_only=True)
+    availabilities = RoomAvailabilitySerializer(many=True, read_only=True)
 
     class Meta:
         model = Room
@@ -212,14 +208,14 @@ class RoomSerializer(serializers.ModelSerializer):
             "services",
             "average_rating",
             "images",
+            "availabilities",
         ]
 
 
 class AvailableRoomSerializer(serializers.ModelSerializer):
-    """არჩეულ თარიღებში თავისუფალი ოთახის სრული ინფორმაცია, ფასები და სასტუმროს/ოთახის ფოტოები."""
-
     hotel = HotelSerializer(read_only=True)
     images = RoomImageSerializer(many=True, read_only=True)
+    availabilities = RoomAvailabilitySerializer(many=True, read_only=True)
     services = serializers.ReadOnlyField()
     average_rating = serializers.ReadOnlyField()
     nights = serializers.SerializerMethodField()
@@ -244,6 +240,7 @@ class AvailableRoomSerializer(serializers.ModelSerializer):
             "services",
             "average_rating",
             "images",
+            "availabilities",
             "hotel",
         ]
 
