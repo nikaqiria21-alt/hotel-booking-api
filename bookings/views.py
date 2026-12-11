@@ -402,7 +402,10 @@ class BookingViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False) or not self.request.user.is_authenticated:
             return Booking.objects.none()
-        qs = Booking.objects.select_related("room", "room__hotel", "user")
+        qs = (
+            Booking.objects.select_related("room", "room__hotel", "user")
+            .prefetch_related("room__images", "room__hotel__images")
+        )
         if self.request.user.is_staff:
             return qs.all()
         return qs.filter(user=self.request.user)
@@ -417,7 +420,7 @@ class BookingViewSet(viewsets.ModelViewSet):
             booking.cancel()
         except DjangoValidationError as exc:
             return Response({"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(BookingSerializer(booking).data, status=status.HTTP_200_OK)
+        return Response(BookingSerializer(booking, context={"request": request}).data, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["post"])
     def pay(self, request, pk=None):
@@ -429,7 +432,7 @@ class BookingViewSet(viewsets.ModelViewSet):
         return Response(
             {
                 "message": "Payment completed successfully.",
-                "booking": BookingSerializer(booking).data,
+                "booking": BookingSerializer(booking, context={"request": request}).data,
             },
             status=status.HTTP_200_OK,
         )

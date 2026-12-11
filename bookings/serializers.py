@@ -260,6 +260,7 @@ class BookingSerializer(serializers.ModelSerializer):
     user = serializers.StringRelatedField(read_only=True)
     nights = serializers.ReadOnlyField()
     total_price = serializers.ReadOnlyField()
+    room_details = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Booking
@@ -267,6 +268,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "id",
             "user",
             "room",
+            "room_details",
             "check_in",
             "check_out",
             "guests",
@@ -277,6 +279,35 @@ class BookingSerializer(serializers.ModelSerializer):
             "total_price",
         ]
         read_only_fields = ["status", "paid_at", "created_at"]
+
+    def get_room_details(self, obj: Booking) -> dict:
+        request = self.context.get("request")
+        room = obj.room
+        hotel = room.hotel
+
+        room_images = RoomImageSerializer(
+            room.images.all(), many=True, context={"request": request}
+        ).data
+        hotel_images = HotelImageSerializer(
+            hotel.images.all(), many=True, context={"request": request}
+        ).data
+
+        return {
+            "id": room.id,
+            "number": room.number,
+            "room_type": room.room_type,
+            "price_per_night": str(room.price_per_night),
+            "capacity": room.capacity,
+            "images": room_images,
+            "hotel": {
+                "id": hotel.id,
+                "name": hotel.name,
+                "city": hotel.city,
+                "address": hotel.address,
+                "google_maps_url": hotel.google_maps_url,
+                "images": hotel_images,
+            },
+        }
 
     def validate(self, attrs):
         instance = self.instance or Booking()
