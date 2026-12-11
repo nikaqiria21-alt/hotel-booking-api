@@ -466,10 +466,10 @@ class ChatMessageViewSet(viewsets.ModelViewSet):
     serializer_class = ChatMessageSerializer
     http_method_names = ["get", "post", "put", "patch", "delete", "head", "options"]
 
-    def get_permissions(self):
-        if self.action in ("update", "partial_update", "destroy"):
-            return [permissions.IsAuthenticated(), permissions.IsAdminUser()]
-        return [permissions.IsAuthenticated()]
+    ##def get_permissions(self):
+      #  if self.action in ("update", "partial_update", "destroy"):
+      #      return [permissions.IsAuthenticated(), permissions.IsAdminUser()]
+       # return [permissions.IsAuthenticated()]
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False) or not self.request.user.is_authenticated:
